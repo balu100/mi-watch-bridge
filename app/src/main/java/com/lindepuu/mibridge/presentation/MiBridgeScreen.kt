@@ -167,6 +167,8 @@ fun MiBridgeScreen(statusVersion: Long) {
                     }
                 )
 
+                DndTestControls()
+
                 Spacer(modifier = Modifier.height(12.dp))
             }
         }

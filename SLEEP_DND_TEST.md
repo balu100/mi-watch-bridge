@@ -1,6 +1,6 @@
 # SleepDND diagnostic integration
 
-This branch is the read-only first phase. It does not activate or deactivate Do Not Disturb.
+Sleep monitoring remains read-only. Separate manual DND test controls allow application-level verification.
 The existing foreground service runs if either Complication Bridge or Sleep monitor is enabled.
 Sleep monitoring is opt-in; the existing complication toggle retains its default.
 
@@ -27,7 +27,28 @@ No permanent wake lock or additional sensor polling is used. Wireless debugging 
 
 Check that the service remains foreground with either feature enabled, that the complication bridge still works,
 and that disabling sleep monitoring unsubscribes topic 5 without interrupting the bridge.
-After collecting real sleep/wake transitions, DND behavior can be implemented and validated separately.
+After collecting real sleep/wake transitions, automated DND behavior can be validated separately.
+
+## Manual DND test (Android 15+)
+
+Open the app and scroll to **DND test (manual)**. Grant notification policy access, then test ON and OFF.
+If the watch has no DND access settings activity, the ADB test setup is:
+
+    adb -s <watch-serial> shell cmd notification allow_dnd com.lindepuu.mibridge.sleepdnd
+
+With other DND rules inactive, verify the global effective state after pressing each button:
+
+    adb -s <watch-serial> shell settings get global zen_mode
+
+ON should yield 1 (priority), OFF should yield 0 (all). Check actual notification vibration and the native icon.
+Also test manual/native DND already active: press app ON then app OFF; the manual rule should remain active.
+The app uses the modern implicit automatic Zen rule API, inherits the existing priority policy,
+and does not change global policy. Always press Test DND OFF after testing.
+To revoke the test permission after turning the test off:
+
+    adb -s <watch-serial> shell cmd notification disallow_dnd com.lindepuu.mibridge.sleepdnd
+
+Neither sleep events nor service startup trigger DND in this build.
 
 Rollback: disable the test app's toggles or uninstall only com.lindepuu.mibridge.sleepdnd, then re-enable the upstream bridge.
 The release application ID remains unchanged.

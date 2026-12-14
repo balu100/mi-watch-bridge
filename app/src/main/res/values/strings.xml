@@ -12,4 +12,9 @@
     <string name="notif_running_text">Keeping enabled Xiaomi features active</string>
     <string name="toggle_sleep_title">Sleep monitor (test)</string>
     <string name="toggle_sleep_desc">Record native sleep events; DND unchanged</string>
+    <string name="dnd_test_title">DND test (manual)</string>
+    <string name="dnd_grant_access">Grant DND access</string>
+    <string name="dnd_test_on">Test DND ON</string>
+    <string name="dnd_test_off">Test DND OFF</string>
+    <string name="dnd_test_desc">Sleep events do not change DND yet. Turn the test off when finished.</string>
 </resources>
