@@ -20,7 +20,7 @@ Grant notifications if desired. Enable **Sleep monitor (test)** in the new app. 
     adb -s <watch-serial> shell dumpsys activity services com.lindepuu.mibridge.sleepdnd
     adb -s <watch-serial> shell run-as com.lindepuu.mibridge.sleepdnd cat /data/user_de/0/com.lindepuu.mibridge.sleepdnd/no_backup/sleep-events.log
 
-The log uses UTC timestamps and contains only raw sleep-state values and connection diagnostics.
+The log uses UTC timestamps and contains raw sleep-state values, duration, score, evaluation, and connection diagnostics. If the service delivers a DailyRemind callback, only its type and sleeping flag are recorded; no additional reminders or measurements are requested.
 If rotated, the preceding file is sleep-events.previous.log in the same directory.
 The initial callback after every subscription may be cached; subsequent events are not assumed fresh without testing.
 No permanent wake lock or additional sensor polling is used. Wireless debugging can be turned off overnight.
@@ -52,3 +52,7 @@ Neither sleep events nor service startup trigger DND in this build.
 
 Rollback: disable the test app's toggles or uninstall only com.lindepuu.mibridge.sleepdnd, then re-enable the upstream bridge.
 The release application ID remains unchanged.
+
+## Expanded diagnostics
+
+Topic 5 records include `sleepTime`, `sleepQualityScore`, and `evaluation` in addition to `sleepState`. Values are raw firmware fields; a subsequent callback is not proof of a new physiological sleep transition. The existing callback registration also observes `DailyRemind: type=... sleeping=...` when delivered, without any extra subscription or configuration change. DailyRemind is a health reminder, not a proven sleep transition stream. Sleep monitoring remains read-only. Compare payloads during awake use and actual sleep/wake transitions.

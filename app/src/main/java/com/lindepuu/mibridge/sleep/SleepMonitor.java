@@ -33,7 +33,7 @@ public final class SleepMonitor {
     private static final String SERVICE = PKG + ".IMiHealthService";
     private static final String CALLBACK = PKG + ".IMiHealthServiceCallback";
     private static final int TOPIC = 5, SET_CALLBACK = 8, SUBSCRIBE = 4,
-            UNSUBSCRIBE = 5, TOPIC_REPORT = 7;
+            UNSUBSCRIBE = 5, DAILY_REMIND = 5, TOPIC_REPORT = 7;
     private static final long MAX_LOG_BYTES = 16 * 1024;
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
     private static volatile String status = "Not running";
@@ -146,19 +146,34 @@ public final class SleepMonitor {
                 data.enforceInterface(CALLBACK);
                 if (active && code == TOPIC_REPORT) {
                     try {
-                        Integer state = decodeReport(data);
-                        if (state != null) main.post(() -> {
+                        SleepReport report = decodeReport(data);
+                        if (report != null) main.post(() -> {
                             if (!current(Attempt.this)) return;
                             boolean first = firstReport;
                             firstReport = false;
-                            lastReport = "State " + state + (first ? " (possibly cached)" : " (raw)");
-                            record("Topic 5: sleepState=" + state + " "
+                            lastReport = "State " + report.state + (first ? " (possibly cached)" : " (raw)");
+                            record("Topic 5: sleepState=" + report.state + " "
                                     + (first ? "FIRST_AFTER_SUBSCRIBE (possibly cached)"
-                                             : "SUBSEQUENT (freshness unverified)"), null);
+                                             : "SUBSEQUENT (freshness unverified)")
+                                    + " sleepTime=" + report.time
+                                    + " sleepQualityScore=" + report.score
+                                    + " evaluation=" + report.evaluation, null);
                         });
                     } catch (RuntimeException e) {
                         main.post(() -> {
                             if (current(Attempt.this)) record("Callback decode failed: " + e, null);
+                        });
+                    }
+                }
+                if (active && code == DAILY_REMIND) {
+                    try {
+                        String event = decodeDailyRemind(data);
+                        if (event != null) main.post(() -> {
+                            if (current(Attempt.this)) record(event, null);
+                        });
+                    } catch (RuntimeException e) {
+                        main.post(() -> {
+                            if (current(Attempt.this)) record("DailyRemind decode failed: " + e, null);
                         });
                     }
                 }
@@ -235,7 +250,15 @@ public final class SleepMonitor {
         if (value != 0 && value != 1) throw new IllegalArgumentException("Invalid presence flag");
         return value == 1;
     }
-    private static Integer decodeReport(Parcel p) {
+    private static final class SleepReport {
+        final int state, score, evaluation;
+        final float time;
+        SleepReport(int state, float time, int score, int evaluation) {
+            this.state = state; this.time = time; this.score = score; this.evaluation = evaluation;
+        }
+    }
+
+    private static SleepReport decodeReport(Parcel p) {
         if (!present(p, p.dataSize())) return null;
         int end = endOfObject(p, p.dataSize());
         need(p, end, 4);
@@ -246,14 +269,27 @@ public final class SleepMonitor {
         }
         if (!present(p, end)) return null;
         int sleepEnd = endOfObject(p, end);
-        need(p, sleepEnd, 4);
-        return p.readInt();
+        need(p, sleepEnd, 16);
+        return new SleepReport(p.readInt(), p.readFloat(), p.readInt(), p.readInt());
+    }
+
+    // DailyRemind includes type and a sleeping boolean before reminder details.
+    // Observe those two fields only; do not request measurements or reminders.
+    private static String decodeDailyRemind(Parcel p) {
+        if (!present(p, p.dataSize())) return null;
+        int end = endOfObject(p, p.dataSize());
+        need(p, end, 8);
+        int type = p.readInt();
+        int sleeping = p.readInt();
+        if (sleeping != 0 && sleeping != 1)
+            throw new IllegalArgumentException("Invalid sleeping flag");
+        return "DailyRemind: type=" + type + " sleeping=" + (sleeping == 1);
     }
 
     private void record(String event, String newStatus) {
         if (newStatus != null) status = newStatus;
         Log.i(TAG, event);
-        // Keep only raw state/connection diagnostics, in local no-backup storage.
+        // Keep sleep payload and connection diagnostics in local no-backup storage.
         // Rotate at 16 KiB, retaining at most one previous file. No periodic writes.
         try {
             File dir = context.createDeviceProtectedStorageContext().getNoBackupFilesDir();
