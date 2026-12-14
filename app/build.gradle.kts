@@ -10,18 +10,17 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.lindepuu.mibridge"
+        // Preserve the diagnostic package across build variants; never replace upstream.
+        applicationId = "com.lindepuu.mibridge.sleepdnd"
         minSdk = 30
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.00"
+        versionCode = 2
+        versionName = "0.1.0-alpha.1"
     }
 
     buildTypes {
         debug {
-            // Keep the installed upstream APK intact while testing this fork.
-            applicationIdSuffix = ".sleepdnd"
-            versionNameSuffix = "-sleep-probe"
+            // Debug variant includes the optional WHS diagnostic probe.
         }
         release {
             isMinifyEnabled = false

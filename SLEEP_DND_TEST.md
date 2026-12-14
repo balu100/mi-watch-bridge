@@ -1,4 +1,4 @@
-# SleepDND diagnostic integration
+# Mi Watch Bridge — sleep/DND diagnostic integration
 
 Sleep monitoring remains read-only. Separate manual DND test controls allow application-level verification.
 The existing foreground service runs if either Complication Bridge or Sleep monitor is enabled.
@@ -12,9 +12,9 @@ On Windows, with JDK/Android SDK configured for the existing Gradle project:
     adb -s <watch-serial> install -r app\build\outputs\apk\debug\app-debug.apk
     adb -s <watch-serial> shell am start -n com.lindepuu.mibridge.sleepdnd/com.lindepuu.mibridge.presentation.MainActivity
 
-The debug variant uses application ID `com.lindepuu.mibridge.sleepdnd` to avoid overwriting the upstream signed APK.
+Both build variants use application ID `com.lindepuu.mibridge.sleepdnd` to avoid overwriting the upstream signed APK.
 Disable the upstream bridge (using its toggle) before testing the combined app, and stop the standalone probe.
-Grant notifications if desired. Enable **Sleep monitor (test)** in the new app. Return to the watch face.
+Grant notifications if desired. Enable **Sleep monitor (experimental)** in the new app. Return to the watch face.
 
     adb -s <watch-serial> logcat -d -s SleepDND:I
     adb -s <watch-serial> shell dumpsys activity services com.lindepuu.mibridge.sleepdnd
@@ -51,7 +51,7 @@ To revoke the test permission after turning the test off:
 Neither sleep events nor service startup trigger DND in this build.
 
 Rollback: disable the test app's toggles or uninstall only com.lindepuu.mibridge.sleepdnd, then re-enable the upstream bridge.
-The release application ID remains unchanged.
+Both build variants now retain the separate fork package ID; do not replace the upstream installation. A differently signed APK cannot update an existing installation. Preserve the local keystore and export logs before uninstalling.
 
 ## Expanded diagnostics
 
@@ -74,3 +74,7 @@ Wait for the registration result, return to watch face, then compare the two per
     adb -s <watch-serial> shell am start -n com.lindepuu.mibridge.sleepdnd/com.lindepuu.mibridge.debug.WhsProbeActivity --es command stop
 
 The probe intentionally does not auto-register at boot. Release manifest and runtime dependency set remain unchanged.
+
+## Current milestone
+
+No observed third-party state 4/5 callbacks yet. State 3 is ambiguous. Keep the existing read-only build running for an isolated overnight test; do not restart merely for rebranding. Check the Xiaomi-side binding with `adb shell dumpsys activity services com.xiaomi.miwear.healthservices`. Compare both current and rotated logs after waking. Do not enable automatic DND based on an unvalidated report.

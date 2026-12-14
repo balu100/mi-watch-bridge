@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Mi Complication Bridge"
+rootProject.name = "Mi Watch Bridge"
 include(":app")
