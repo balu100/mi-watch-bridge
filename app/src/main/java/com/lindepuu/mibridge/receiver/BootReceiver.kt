@@ -29,8 +29,8 @@ class BootReceiver : BroadcastReceiver() {
         // device-protected storage is available (BridgeManager reads its
         // toggle from deviceProtectedStorage, so this is safe). Starting a
         // foreground service from a boot receiver is one of the allowed cases.
-        if (!BridgeManager.isBridgeEnabled(context)) {
-            Log.i(TAG, "Bridge disabled; not starting service")
+        if (!BridgeManager.shouldRunService(context)) {
+            Log.i(TAG, "Both features disabled; not starting service")
             return
         }
         KeepAliveService.start(context, action)

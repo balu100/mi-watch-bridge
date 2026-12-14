@@ -39,6 +39,7 @@ import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.SwitchButton
 import androidx.wear.compose.material3.Text
 import com.lindepuu.mibridge.R
+import com.lindepuu.mibridge.sleep.SleepMonitor
 import com.lindepuu.mibridge.manager.BridgeManager
 import com.lindepuu.mibridge.presentation.theme.MiBridgeTheme
 import com.lindepuu.mibridge.service.KeepAliveService
@@ -52,9 +53,13 @@ fun MiBridgeScreen(statusVersion: Long) {
     var snapshot by remember { mutableStateOf(BridgeManager.getSnapshot(context)) }
     var busy by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
+    var sleepEnabled by remember { mutableStateOf(BridgeManager.isSleepMonitorEnabled(context)) }
+    var sleepStatus by remember { mutableStateOf(SleepMonitor.getStatus()) }
 
     LaunchedEffect(statusVersion) {
         snapshot = BridgeManager.getSnapshot(context)
+        sleepEnabled = BridgeManager.isSleepMonitorEnabled(context)
+        sleepStatus = SleepMonitor.getStatus()
     }
 
     MiBridgeTheme {
@@ -106,7 +111,7 @@ fun MiBridgeScreen(statusVersion: Long) {
                             }
                         }
                     },
-                    enabled = !busy && snapshot.watchfaceInstalled,
+                    enabled = !busy && snapshot.watchfaceInstalled && snapshot.enabled,
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
@@ -143,6 +148,21 @@ fun MiBridgeScreen(statusVersion: Long) {
                             text = stringResource(R.string.toggle_bridge_desc),
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                )
+
+                SwitchButton(
+                    checked = sleepEnabled,
+                    onCheckedChange = { enabled ->
+                        BridgeManager.setSleepMonitorEnabled(context, enabled)
+                        sleepEnabled = enabled
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.toggle_sleep_title)) },
+                    secondaryLabel = {
+                        Text(
+                            text = if (sleepEnabled) sleepStatus else stringResource(R.string.toggle_sleep_desc)
                         )
                     }
                 )

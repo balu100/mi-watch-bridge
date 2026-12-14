@@ -15,7 +15,7 @@ class MainActivity : ComponentActivity() {
 
         // One-time setup: opening the app once after install starts the
         // keep-alive. Everything after this is automatic (boot, rebinds).
-        if (BridgeManager.isBridgeEnabled(this)) {
+        if (BridgeManager.shouldRunService(this)) {
             KeepAliveService.start(this, "app_open")
         }
 

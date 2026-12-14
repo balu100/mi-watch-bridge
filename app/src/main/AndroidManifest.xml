@@ -59,7 +59,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keeps the Xiaomi watch-face complication provider process bound so complication data keeps updating on Wear OS when a third-party watch face is active" />
+                android:value="Keeps Xiaomi complications updating and optionally listens for native sleep events for diagnostic monitoring" />
         </service>
 
         <receiver

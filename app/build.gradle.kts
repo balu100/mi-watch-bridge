@@ -18,6 +18,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Keep the installed upstream APK intact while testing this fork.
+            applicationIdSuffix = ".sleepdnd"
+            versionNameSuffix = "-sleep-probe"
+        }
         release {
             isMinifyEnabled = false
             isShrinkResources = false

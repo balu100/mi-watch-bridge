@@ -20,6 +20,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.edit
 import com.lindepuu.mibridge.R
+import com.lindepuu.mibridge.sleep.SleepMonitor
 import com.lindepuu.mibridge.manager.BridgeManager
 import com.lindepuu.mibridge.presentation.MainActivity
 import kotlinx.coroutines.CoroutineScope
@@ -53,7 +54,9 @@ import kotlinx.coroutines.launch
  */
 class KeepAliveService : Service() {
 
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // Serialize binding lifecycle with Android's main-thread service callbacks.
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val sleepMonitor by lazy { SleepMonitor(this) { BridgeManager.notifyStatusChanged() } }
 
     /** True between bindService() success and onServiceConnected(). */
     @Volatile
@@ -76,6 +79,7 @@ class KeepAliveService : Service() {
 
     private val conn = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            if (destroyed || !BridgeManager.isBridgeEnabled(this@KeepAliveService)) return
             Log.i(TAG, "Xiaomi TransmitRXService connected: $name")
             connected = true
             bindingInFlight = false
@@ -111,6 +115,7 @@ class KeepAliveService : Service() {
             // TransmitRXService returned null from onBind(). The connection is
             // still registered in ActivityManager (and still pins the provider
             // out of the freezer) as long as we do NOT unbind - so hold it.
+            if (destroyed || !BridgeManager.isBridgeEnabled(this@KeepAliveService)) return
             Log.i(TAG, "Null binding from $name (connection held in ActivityManager)")
             connected = true
             bindingInFlight = false
@@ -130,7 +135,7 @@ class KeepAliveService : Service() {
     private val screenOnReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent?) {
             if (intent?.action != Intent.ACTION_SCREEN_ON) return
-            if (destroyed) return
+            if (destroyed || !BridgeManager.isBridgeEnabled(this@KeepAliveService)) return
             if (!connected && !bindingInFlight) {
                 scheduleRebind(0)
                 return
@@ -159,6 +164,7 @@ class KeepAliveService : Service() {
         val source = intent?.getStringExtra(EXTRA_SOURCE) ?: "unknown"
         Log.i(TAG, "onStartCommand (source=$source)")
 
+        sleepMonitor.setEnabled(BridgeManager.isSleepMonitorEnabled(this))
         if (BridgeManager.isBridgeEnabled(this)) {
             // A manual tap forces a clean re-bind even if we think we are
             // already connected (stale state recovery).
@@ -167,8 +173,13 @@ class KeepAliveService : Service() {
             }
             scheduleRebind(0)
         } else {
-            Log.i(TAG, "Bridge disabled by user; stopping self")
+            dropConnection()
+            recordState(connected = false, binding = false, error = null)
+        }
+        if (!BridgeManager.shouldRunService(this)) {
+            Log.i(TAG, "Both features disabled; stopping self")
             stopSelf()
+            return START_NOT_STICKY
         }
         // If the system kills us, we want to be restarted - the binding dies
         // with us, so this service must come back.
@@ -178,6 +189,7 @@ class KeepAliveService : Service() {
     override fun onDestroy() {
         Log.w(TAG, "KeepAliveService destroyed - dropping Xiaomi binding")
         destroyed = true
+        sleepMonitor.setEnabled(false)
         unregisterScreenReceiver()
         BridgeManager.KeepAliveServiceRunningHolder.running = false
         dropConnection()

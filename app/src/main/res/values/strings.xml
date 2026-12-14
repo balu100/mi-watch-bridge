@@ -9,5 +9,7 @@
     <string name="notif_channel_name">Mi Complication Bridge Keep-Alive</string>
     <string name="notif_channel_desc">Keeps Xiaomi complications updating on WFF watch faces</string>
     <string name="notif_running_title">Mi Complication Bridge</string>
-    <string name="notif_running_text">Keeping Xiaomi complications alive</string>
+    <string name="notif_running_text">Keeping enabled Xiaomi features active</string>
+    <string name="toggle_sleep_title">Sleep monitor (test)</string>
+    <string name="toggle_sleep_desc">Record native sleep events; DND unchanged</string>
 </resources>

@@ -31,6 +31,7 @@ object BridgeManager {
 
     const val PREFS_NAME = KeepAliveService.PREFS_NAME
     private const val KEY_ENABLED = "bridge_enabled"
+    private const val KEY_SLEEP_MONITOR = "sleep_monitor_enabled"
 
     private const val ACTION_REQUEST_UPDATE_ALL =
         "android.support.wearable.complications.ACTION_REQUEST_UPDATE_ALL"
@@ -60,12 +61,29 @@ object BridgeManager {
 
     fun setBridgeEnabled(context: Context, enabled: Boolean) {
         getDevicePrefs(context).edit { putBoolean(KEY_ENABLED, enabled) }
-        if (enabled) {
-            KeepAliveService.start(context, "toggle_on")
+        syncService(context)
+        notifyStatusChanged()
+    }
+
+    // Diagnostic monitoring is deliberately opt-in and does not change DND.
+    fun isSleepMonitorEnabled(context: Context): Boolean =
+        getDevicePrefs(context).getBoolean(KEY_SLEEP_MONITOR, false)
+
+    fun setSleepMonitorEnabled(context: Context, enabled: Boolean) {
+        getDevicePrefs(context).edit { putBoolean(KEY_SLEEP_MONITOR, enabled) }
+        syncService(context)
+        notifyStatusChanged()
+    }
+
+    fun shouldRunService(context: Context): Boolean =
+        isBridgeEnabled(context) || isSleepMonitorEnabled(context)
+
+    private fun syncService(context: Context) {
+        if (shouldRunService(context)) {
+            KeepAliveService.start(context, "settings_changed")
         } else {
             KeepAliveService.stop(context)
         }
-        notifyStatusChanged()
     }
 
     // ---------------------------------------------------------------- status

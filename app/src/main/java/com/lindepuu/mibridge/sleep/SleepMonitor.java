@@ -1,0 +1,275 @@
+package com.lindepuu.mibridge.sleep;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.ServiceConnection;
+import android.os.Binder;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.Parcel;
+import android.os.RemoteException;
+import android.util.Log;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Read-only diagnostic subscriber. Owned by the existing foreground service.
+ * Wire format verified against Watch 5 firmware OS3.0.3.68.WO61WMIXM and the
+ * independently signed SleepDND probe. No sensor polling or DND mutations.
+ * Lifecycle and UI state live on main; synchronous Binder calls are serialized
+ * off main, including cleanup across stop/start and service recreation.
+ */
+public final class SleepMonitor {
+    private static final String TAG = "SleepDND";
+    private static final String PKG = "com.xiaomi.miwear.healthservices";
+    private static final String SERVICE = PKG + ".IMiHealthService";
+    private static final String CALLBACK = PKG + ".IMiHealthServiceCallback";
+    private static final int TOPIC = 5, SET_CALLBACK = 8, SUBSCRIBE = 4,
+            UNSUBSCRIBE = 5, TOPIC_REPORT = 7;
+    private static final long MAX_LOG_BYTES = 16 * 1024;
+    private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
+    private static volatile String status = "Not running";
+    private static volatile String lastReport = "";
+    private final Context context;
+    private final Runnable changed;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private boolean enabled;
+    private Attempt attempt;
+    private int failures;
+
+    public SleepMonitor(Context context, Runnable changed) {
+        this.context = context.getApplicationContext();
+        this.changed = changed;
+    }
+
+    public static String getStatus() {
+        return lastReport.isEmpty() ? status : status + " • " + lastReport;
+    }
+
+    // Called only on the service's main thread.
+    public void setEnabled(boolean value) {
+        if (enabled == value) return;
+        enabled = value;
+        if (enabled) {
+            failures = 0;
+            lastReport = "";
+            record("Monitoring started (read-only)", "Connecting");
+            connect();
+        } else {
+            main.removeCallbacksAndMessages(null);
+            closeAttempt();
+            lastReport = "";
+            record("Monitoring stopped", "Off");
+        }
+    }
+
+    private void connect() {
+        if (!enabled || attempt != null) return;
+        Attempt a = new Attempt();
+        attempt = a;
+        Intent intent = new Intent(PKG + ".action.BIND_MI_HEALTH_SERVICE");
+        intent.setComponent(new ComponentName(PKG, PKG + ".MiHealthService"));
+        try {
+            a.bound = context.bindService(intent, a, Context.BIND_AUTO_CREATE);
+            if (!a.bound) {
+                retry(a, "bindService returned false");
+                return;
+            }
+            main.postDelayed(() -> {
+                if (current(a) && a.remote == null) retry(a, "Connection timeout");
+            }, 30000);
+        } catch (RuntimeException e) {
+            retry(a, "Bind failed: " + e);
+        }
+    }
+
+    private boolean current(Attempt a) {
+        return enabled && attempt == a && a.active;
+    }
+
+    private void retry(Attempt a, String reason) {
+        if (!current(a)) return;
+        closeAttempt();
+        failures++;
+        long delay = failures == 1 ? 5000 : failures <= 3 ? 30000 : 300000;
+        record(reason + "; retry in " + delay / 1000 + "s", "Retrying");
+        main.postDelayed(this::connect, delay);
+    }
+
+    private void closeAttempt() {
+        Attempt a = attempt;
+        attempt = null;
+        if (a == null) return;
+        a.active = false;
+        // Queued behind any in-flight subscribe; queued before the next attempt.
+        WORKER.execute(() -> {
+            IBinder binder = a.remote;
+            if (binder != null && a.subscribeAttempted) {
+                try {
+                    Log.i(TAG, "unsubscribeTopic(5) result=" + transact(binder, UNSUBSCRIBE, a));
+                } catch (Exception e) {
+                    Log.w(TAG, "Unsubscribe failed", e);
+                }
+            }
+        });
+        if (a.bound) {
+            try { context.unbindService(a); }
+            catch (RuntimeException e) { Log.w(TAG, "Unbind failed", e); }
+            a.bound = false;
+        }
+    }
+
+    private final class Attempt implements ServiceConnection {
+        volatile boolean active = true;
+        volatile IBinder remote;
+        boolean bound;
+        boolean subscribeAttempted; // accessed only on WORKER
+        boolean firstReport = true; // accessed only on main
+
+        final Binder callback = new Binder() {
+            { attachInterface(null, CALLBACK); }
+            @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
+                    throws RemoteException {
+                if (code == INTERFACE_TRANSACTION) {
+                    if (reply != null) reply.writeString(CALLBACK);
+                    return true;
+                }
+                if (code < 1 || code > 7) return super.onTransact(code, data, reply, flags);
+                data.enforceInterface(CALLBACK);
+                if (active && code == TOPIC_REPORT) {
+                    try {
+                        Integer state = decodeReport(data);
+                        if (state != null) main.post(() -> {
+                            if (!current(Attempt.this)) return;
+                            boolean first = firstReport;
+                            firstReport = false;
+                            lastReport = "State " + state + (first ? " (possibly cached)" : " (raw)");
+                            record("Topic 5: sleepState=" + state + " "
+                                    + (first ? "FIRST_AFTER_SUBSCRIBE (possibly cached)"
+                                             : "SUBSEQUENT (freshness unverified)"), null);
+                        });
+                    } catch (RuntimeException e) {
+                        main.post(() -> {
+                            if (current(Attempt.this)) record("Callback decode failed: " + e, null);
+                        });
+                    }
+                }
+                if (reply != null) reply.writeNoException();
+                return true;
+            }
+        };
+
+        @Override public void onServiceConnected(ComponentName name, IBinder binder) {
+            if (!current(this) || remote != null) return;
+            remote = binder;
+            record("Connected: " + name.flattenToShortString(), "Subscribing");
+            WORKER.execute(() -> {
+                if (!active) return;
+                try {
+                    if (!SERVICE.equals(binder.getInterfaceDescriptor()))
+                        throw new IllegalStateException("Unexpected Binder descriptor");
+                    transact(binder, SET_CALLBACK, this);
+                    if (!active) return;
+                    subscribeAttempted = true;
+                    int result = transact(binder, SUBSCRIBE, this);
+                    if (result != 0) throw new IllegalStateException("Subscription result=" + result);
+                    main.post(() -> {
+                        if (!current(this)) return;
+                        failures = 0;
+                        record("subscribeTopic(5) result=0", "Subscribed");
+                    });
+                } catch (Exception e) {
+                    main.post(() -> retry(this, "Binder operation failed: " + e));
+                }
+            });
+        }
+        @Override public void onServiceDisconnected(ComponentName name) {
+            retry(this, "Disconnected");
+        }
+        @Override public void onBindingDied(ComponentName name) {
+            retry(this, "Binding died");
+        }
+        @Override public void onNullBinding(ComponentName name) {
+            retry(this, "Null binding");
+        }
+    }
+
+    private static int transact(IBinder binder, int code, Attempt a) throws RemoteException {
+        Parcel req = Parcel.obtain(), res = Parcel.obtain();
+        try {
+            req.writeInterfaceToken(SERVICE);
+            if (code == SET_CALLBACK) req.writeStrongBinder(a.callback);
+            else req.writeInt(TOPIC);
+            if (!binder.transact(code, req, res, 0))
+                throw new RemoteException("Unsupported transaction " + code);
+            res.readException();
+            return code == SET_CALLBACK ? 0 : res.readInt();
+        } finally {
+            req.recycle();
+            res.recycle();
+        }
+    }
+
+    // Xiaomi's typed-object presence flags and size-prefixed AIDL parcelables.
+    private static void need(Parcel p, int end, int n) {
+        if (p.dataPosition() > end - n) throw new IllegalArgumentException("Truncated parcel");
+    }
+    private static int endOfObject(Parcel p, int limit) {
+        int start = p.dataPosition();
+        need(p, limit, 4);
+        int size = p.readInt();
+        if (size < 4 || size > limit - start) throw new IllegalArgumentException("Invalid object size");
+        return start + size;
+    }
+    private static boolean present(Parcel p, int end) {
+        need(p, end, 4);
+        int value = p.readInt();
+        if (value != 0 && value != 1) throw new IllegalArgumentException("Invalid presence flag");
+        return value == 1;
+    }
+    private static Integer decodeReport(Parcel p) {
+        if (!present(p, p.dataSize())) return null;
+        int end = endOfObject(p, p.dataSize());
+        need(p, end, 4);
+        if (p.readInt() != TOPIC) return null;
+        // Vigor, HR, SpO2 and stress precede the sleep field.
+        for (int i = 0; i < 4; i++) {
+            if (present(p, end)) p.setDataPosition(endOfObject(p, end));
+        }
+        if (!present(p, end)) return null;
+        int sleepEnd = endOfObject(p, end);
+        need(p, sleepEnd, 4);
+        return p.readInt();
+    }
+
+    private void record(String event, String newStatus) {
+        if (newStatus != null) status = newStatus;
+        Log.i(TAG, event);
+        // Keep only raw state/connection diagnostics, in local no-backup storage.
+        // Rotate at 16 KiB, retaining at most one previous file. No periodic writes.
+        try {
+            File dir = context.createDeviceProtectedStorageContext().getNoBackupFilesDir();
+            File log = new File(dir, "sleep-events.log");
+            byte[] line = (Instant.now() + " " + event + "\n").getBytes(StandardCharsets.UTF_8);
+            if (log.length() + line.length > MAX_LOG_BYTES) {
+                File old = new File(dir, "sleep-events.previous.log");
+                if (old.exists() && !old.delete()) throw new IOException("Cannot rotate previous log");
+                if (!log.renameTo(old)) throw new IOException("Cannot rotate log");
+            }
+            try (FileOutputStream stream = new FileOutputStream(log, true)) {
+                stream.write(line);
+            }
+        } catch (IOException | RuntimeException e) {
+            Log.w(TAG, "Diagnostic log write failed", e);
+        }
+        changed.run();
+    }
+}
