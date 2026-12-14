@@ -51,4 +51,5 @@ dependencies {
     implementation(libs.complications.data.source)
     implementation(libs.play.services.wearable)
     debugImplementation(libs.ui.tooling)
+    debugImplementation("androidx.health:health-services-client:1.1.0")
 }

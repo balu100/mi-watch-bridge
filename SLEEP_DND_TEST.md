@@ -56,3 +56,21 @@ The release application ID remains unchanged.
 ## Expanded diagnostics
 
 Topic 5 records include `sleepTime`, `sleepQualityScore`, and `evaluation` in addition to `sleepState`. Values are raw firmware fields; a subsequent callback is not proof of a new physiological sleep transition. The existing callback registration also observes `DailyRemind: type=... sleeping=...` when delivered, without any extra subscription or configuration change. DailyRemind is a health reminder, not a proven sleep transition stream. Sleep monitoring remains read-only. Compare payloads during awake use and actual sleep/wake transitions.
+
+## Independent Wear OS Health Services probe (debug only)
+
+The AndroidX Health Services client is a debug-only dependency. The probe does not alter DND or the existing Xiaomi subscriber. It queries advertised user activity capabilities first, and registers an activity-state-only PassiveListenerService only with explicit start, ASLEEP support, and activity-recognition permission. No sensor data types or goals are requested. Whether the firmware supports this state and whether it uses Xiaomi's same detector must be tested on-device.
+
+    adb -s <watch-serial> shell am start -n com.lindepuu.mibridge.sleepdnd/com.lindepuu.mibridge.debug.WhsProbeActivity
+    adb -s <watch-serial> shell run-as com.lindepuu.mibridge.sleepdnd cat /data/user_de/0/com.lindepuu.mibridge.sleepdnd/no_backup/whs-sleep-events.log
+
+If ASLEEP_SUPPORTED=true, grant permission and explicitly start:
+
+    adb -s <watch-serial> shell pm grant com.lindepuu.mibridge.sleepdnd android.permission.ACTIVITY_RECOGNITION
+    adb -s <watch-serial> shell am start -n com.lindepuu.mibridge.sleepdnd/com.lindepuu.mibridge.debug.WhsProbeActivity --es command start
+
+Wait for the registration result, return to watch face, then compare the two persistent logs. Each WHS state event includes the platform state-change timestamp as well as receipt timestamp. Stop after testing:
+
+    adb -s <watch-serial> shell am start -n com.lindepuu.mibridge.sleepdnd/com.lindepuu.mibridge.debug.WhsProbeActivity --es command stop
+
+The probe intentionally does not auto-register at boot. Release manifest and runtime dependency set remain unchanged.

@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <queries>
+        <package android:name="com.google.android.wearable.healthservices" />
+    </queries>
+    <application>
+        <!-- ADB-only diagnostic entry point; not present in the release build. -->
+        <activity android:name=".debug.WhsProbeActivity" android:exported="true" />
+        <service android:name=".debug.WhsProbeService"
+            android:exported="true"
+            android:permission="com.google.android.wearable.healthservices.permission.PASSIVE_DATA_BINDING" />
+    </application>
+</manifest>
