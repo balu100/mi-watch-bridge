@@ -85,7 +85,7 @@ fun DndTestControls(automaticEnabled: Boolean) {
         onClick = {
             message = try {
                 val access = if (SleepDndController.hasAccess(context)) "Granted" else "Denied"
-                "Access: $access • DND: ${SleepDndController.effectiveMode(context)}"
+                "Access: $access • App rule: ${SleepDndController.ownRuleState(context)} • Global DND: ${SleepDndController.effectiveMode(context)}"
             } catch (e: Exception) {
                 e.message ?: "DND status unavailable"
             }

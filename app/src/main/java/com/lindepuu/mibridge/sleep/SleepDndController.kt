@@ -3,6 +3,7 @@ package com.lindepuu.mibridge.sleep
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
+import android.service.notification.Condition
 
 /**
  * Shared app-associated DND API for manual verification and opt-in automation.
@@ -27,6 +28,26 @@ object SleepDndController {
             if (enabled) NotificationManager.INTERRUPTION_FILTER_PRIORITY
             else NotificationManager.INTERRUPTION_FILTER_ALL
         )
+    }
+
+    // The implicit rule ID is an AOSP implementation detail, verified in
+    // dumpsys on Watch 5 .70. Public API only; unavailable readback is UNKNOWN.
+    // Never use the global interruption filter to infer our rule's ownership.
+    fun ownRuleState(context: Context): String {
+        if (Build.VERSION.SDK_INT < 35) return "UNKNOWN"
+        return try {
+            val nm = manager(context)
+            val id = "implicit_" + context.packageName
+            when (nm.getAutomaticZenRuleState(id)) {
+                Condition.STATE_TRUE -> "ACTIVE"
+                Condition.STATE_FALSE -> "INACTIVE"
+                else -> "UNKNOWN"
+            }
+        } catch (_: Exception) {
+            "UNKNOWN"
+        } catch (_: LinkageError) {
+            "UNKNOWN"
+        }
     }
 
     fun effectiveMode(context: Context): String =

@@ -22,7 +22,7 @@ class MainActivity : ComponentActivity() {
         // One-time setup: opening the app once after install starts the
         // keep-alive. Everything after this is automatic (boot, rebinds).
         if (!BridgeManager.KeepAliveServiceRunningHolder.running) {
-            AutoSleepDnd.release(this, "app open recovery")
+            AutoSleepDnd.endSession(this, "app open recovery")
         }
         if (BridgeManager.shouldRunService(this)) {
             KeepAliveService.start(this, "app_open")

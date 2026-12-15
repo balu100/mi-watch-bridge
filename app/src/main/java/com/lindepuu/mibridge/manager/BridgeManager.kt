@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicLong
@@ -191,9 +192,16 @@ object BridgeManager {
                 var anyOk = false
                 var allOk = true
                 for (source in XIAOMI_COMPLICATION_DATA_SOURCES) {
+                    coroutineContext.ensureActive()
+                    if (!isBridgeEnabled(context) || bindingGeneration.get() != generation) {
+                        return@withLock anyOk
+                    }
                     try {
                         val component = ComponentName(WATCHFACE_PACKAGE, source)
                         for (targetPkg in listOf("com.google.wear.services", "com.google.android.wearable.app")) {
+                            if (!isBridgeEnabled(context) || bindingGeneration.get() != generation) {
+                                return@withLock anyOk
+                            }
                             val intent = Intent(ACTION_REQUEST_UPDATE_ALL).apply {
                                 setPackage(targetPkg)
                                 putExtra(EXTRA_PACKAGE_NAME, WATCHFACE_PACKAGE)

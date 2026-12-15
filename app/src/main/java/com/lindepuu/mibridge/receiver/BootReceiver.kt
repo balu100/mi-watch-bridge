@@ -31,7 +31,15 @@ class BootReceiver : BroadcastReceiver() {
         // toggle from deviceProtectedStorage, so this is safe). Starting a
         // foreground service from a boot receiver is one of the allowed cases.
         if (!BridgeManager.KeepAliveServiceRunningHolder.running) {
-            AutoSleepDnd.release(context, "boot/update recovery")
+            // elapsedRealtime resets across reboot. A boot recovery may
+            // bypass an old boot's deadline; subsequent service startup uses
+            // endSession and respects the newly scheduled cleanup backoff.
+            if (action == Intent.ACTION_LOCKED_BOOT_COMPLETED ||
+                action == Intent.ACTION_BOOT_COMPLETED) {
+                AutoSleepDnd.release(context, "boot recovery")
+            } else {
+                AutoSleepDnd.endSession(context, "update recovery")
+            }
         }
         if (!BridgeManager.shouldRunService(context)) {
             Log.i(TAG, "Both features disabled; not starting service")

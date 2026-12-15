@@ -177,7 +177,7 @@ class KeepAliveService : Service() {
         Log.i(TAG, "KeepAliveService created")
         BridgeManager.KeepAliveServiceRunningHolder.running = true
         startAsForeground()
-        AutoSleepDnd.release(this, "service startup recovery")
+        AutoSleepDnd.endSession(this, "service startup recovery")
         registerScreenReceiver()
     }
 
@@ -217,7 +217,7 @@ class KeepAliveService : Service() {
         destroyed = true
         cancelRebind()
         sleepMonitor.setEnabled(false)
-        AutoSleepDnd.release(this, "service stopped")
+        AutoSleepDnd.endSession(this, "service stopped")
         unregisterScreenReceiver()
         BridgeManager.KeepAliveServiceRunningHolder.running = false
         dropConnection()

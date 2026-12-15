@@ -104,3 +104,7 @@ Run the pure Java tests (from repository root):
     java -cp build/fsm-test com.lindepuu.mibridge.sleep.DndRetryPolicyTest
 
 For battery comparison, unplug the charger, record time/level and full batterystats without resetting them. Repeat matched unplugged intervals with both modules enabled, complication-only, and both disabled. Compare percentage-point loss per hour, UID CPU/wakelock data, and system/Xiaomi process attribution. Do not equate app UID estimates with total incremental drain. Charging, screen usage, wireless debugging and health settings must be comparable. Charge counter may be unavailable on this firmware.
+
+## Alpha.4 readback validation
+
+Use Check DND status to compare App rule (ACTIVE/INACTIVE/UNKNOWN) with Global DND. Expect INACTIVE before sleep, then ON requested and ON readback: ACTIVE at state 5; OFF requested and OFF readback: INACTIVE at state 4. The readback is immediate and does not guarantee effective notification behavior or eventual platform state. UNKNOWN is not a confirmed OFF or ON. If the readback is ACTIVE after OFF, the existing bounded cleanup retry is used. ON mismatch is logged, not reasserted, to preserve user control. Verify both transitions independently using dumpsys notification and actual vibration behavior. A missing source timestamp still limits freshness; a permanently stuck Binder transaction is not forcibly canceled. If an earlier cleanup is still pending at a fresh sleep event, automation intentionally skips ON rather than reassert after delayed cleanup.

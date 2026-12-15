@@ -60,11 +60,12 @@ object AutoSleepDnd {
     fun onState(context: Context, state: Int, transition: Boolean) {
         if (state == 4) {
             retryActivation = false
-            if (transition || (isCleanupPending(context) &&
+            if (transition && !isCleanupPending(context) ||
+                (!transition && isCleanupPending(context) &&
                     DndRetryPolicy.retryDuplicateWake(prefs(context).getInt(KEY_FAILURES, 0)))) {
                 release(context, "state 4")
             } else {
-                retryPending(context, "duplicate wake")
+                retryPending(context, "wake cleanup")
             }
             return
         }
@@ -73,6 +74,9 @@ object AutoSleepDnd {
         if (!transition && !retryActivation) return
         // Consume any one-shot retry before attempting it.
         retryActivation = false
+        if (hasPendingOwnership(context) && isCleanupPending(context)) {
+            retryPending(context, "new sleep before activation")
+        }
         if (hasPendingOwnership(context)) {
             log(context, "ON skipped; previous ownership/cleanup still pending")
             return
@@ -95,6 +99,11 @@ object AutoSleepDnd {
             requestInvoked = true
             SleepDndController.setEnabled(context, true)
             log(context, "ON requested (state 5; best-effort 12h non-wakeup expiry)")
+            val observed = SleepDndController.ownRuleState(context)
+            log(context, "ON readback: $observed")
+            // INACTIVE may mean the user disabled the rule or the platform
+            // has not applied it yet. Do not reassert ON from readback.
+            if (observed != "ACTIVE") log(context, "ON not confirmed; no automatic reassertion")
         } catch (e: Exception) {
             log(context, "ON failed: ${e.message}")
             val clean = if (hasPendingOwnership(context)) {
@@ -122,6 +131,12 @@ object AutoSleepDnd {
         }
         return try {
             SleepDndController.setEnabled(context, false)
+            val observed = SleepDndController.ownRuleState(context)
+            log(context, "OFF readback: $observed")
+            check(observed != "ACTIVE") { "App ZenRule still active after OFF request" }
+            // UNKNOWN can mean the rule was removed or cannot be queried on
+            // this firmware. Preserve compatibility with the tested API; do
+            // not claim confirmed OFF when readback is unavailable.
             check(p.edit().remove(KEY_DEADLINE).remove(KEY_CLEANUP)
                 .remove(KEY_FAILURES).remove(KEY_RETRY_AT).commit()) {
                 "Cannot clear DND ownership marker"
@@ -154,6 +169,14 @@ object AutoSleepDnd {
             }
             false
         }
+    }
+
+    // End the current detection session. A disconnect must not repeatedly
+    // bypass a cleanup backoff that was already started by a wake/disable.
+    fun endSession(context: Context, reason: String) {
+        retryActivation = false
+        if (isCleanupPending(context)) retryPending(context, reason)
+        else release(context, reason)
     }
 
     // Called on the existing screen-on path and app resume, or duplicate 4.

@@ -111,8 +111,9 @@ public final class SleepMonitor {
         Intent intent = new Intent(PKG + ".action.BIND_MI_HEALTH_SERVICE");
         intent.setComponent(new ComponentName(PKG, PKG + ".MiHealthService"));
         try {
-            a.bound = context.bindService(intent, a, Context.BIND_AUTO_CREATE);
-            if (!a.bound) {
+            // Android requires unbind even if bindService returns false.
+            a.bindAttempted = true;
+            if (!context.bindService(intent, a, Context.BIND_AUTO_CREATE)) {
                 retry(a, "bindService returned false");
                 return;
             }
@@ -140,7 +141,7 @@ public final class SleepMonitor {
         attempt = null;
         filter.reset();
         lastReport = enabled ? "Waiting for live 4/5" : "";
-        AutoSleepDnd.INSTANCE.release(context, "subscription ended");
+        AutoSleepDnd.INSTANCE.endSession(context, "subscription ended");
         if (a == null) return;
         a.active = false;
         main.removeCallbacks(a.timeout);
@@ -156,17 +157,21 @@ public final class SleepMonitor {
                 }
             }
         });
-        if (a.bound) {
+        if (a.bindAttempted) {
             try { context.unbindService(a); }
-            catch (RuntimeException e) { Log.w(TAG, "Unbind failed", e); }
-            a.bound = false;
+            catch (IllegalArgumentException e) {
+                Log.d(TAG, "Connection was not registered", e);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "Unbind failed", e);
+            }
+            a.bindAttempted = false;
         }
     }
 
     private final class Attempt implements ServiceConnection {
         volatile boolean active = true;
         volatile IBinder remote;
-        boolean bound;
+        boolean bindAttempted;
         boolean subscribeAttempted; // accessed only on WORKER
         boolean firstReport = true; // accessed only on main
         boolean subscribed; // accessed only on main; require successful subscribe before actuation

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.0-alpha.4 — 2026-12-15
+
+- Read back the app-owned implicit ZenRule after each automatic ON/OFF request using the public API. Log ACTIVE, INACTIVE or UNKNOWN; never reassert ON because of a readback mismatch. A known ACTIVE after OFF uses the existing bounded cleanup path.
+- Release attempted health-service bindings even if bindService returns false or throws.
+- Respect pending OFF backoff on session teardown and service restarts. On a new sleep event, try due cleanup before requesting ON; if cleanup is still pending, fail open for that cycle.
+- Stop complication refresh batches on disable, coroutine cancellation or generation change.
+- Show own rule state separately from global DND in the manual status check.
+- No new polling, wakeup alarms or sensor requests. Device validation of implicit rule readback remains pending.
+
 ## 0.1.0-alpha.3 — 2026-12-15
 
 - Keep failed DND OFF cleanup separate from detected state; retry once on a duplicate wake, then use bounded non-wakeup backoff (1/5/30 minutes, failure-only).
