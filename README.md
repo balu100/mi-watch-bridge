@@ -1,65 +1,165 @@
 # Mi Watch Bridge
 
-**An independent, on-watch toolkit for Xiaomi Watch 5 (Wear OS).**
+**Keep your Xiaomi Watch 5 complications updating and automatically enable Do Not Disturb when you fall asleep.**
 
-Mi Watch Bridge extends [Mi Complication Bridge](https://github.com/lindepuu/wearos-mi-complication-bridge) with native sleep-event diagnostics and Do Not Disturb research. It is not affiliated with Xiaomi.
+A standalone Wear OS companion app for Xiaomi Watch 5, extending [Mi Complication Bridge](https://github.com/lindepuu/wearos-mi-complication-bridge) with native sleep integration.
 
-> **Alpha preview — 0.1.0-alpha.7**
-> Automatic sleep-triggered DND is implemented as an experimental opt-in (default OFF). State 5/4 delivery and manual DND were tested separately; this combined automation build is not yet validated on-device. Do not rely on it for critical notification behavior.
+![Version](https://img.shields.io/badge/version-0.1.0--alpha.7-orange)
+![Platform](https://img.shields.io/badge/platform-Wear%20OS-blue)
+![Device](https://img.shields.io/badge/device-Xiaomi%20Watch%205-orange)
+![Root](https://img.shields.io/badge/root-not%20required-brightgreen)
 
-## Features and progress
+> [!IMPORTANT]
+> **Experimental alpha.** Native sleep/wake callbacks and manual DND control have been verified separately on the watch. The current combined automatic DND implementation, redesigned interface and incremental battery consumption still require on-device validation. Do not rely on this preview for critical notification behavior.
 
-| Module | Status |
+## Features
+
+| Feature | What it does |
 | --- | --- |
-| WFF complication keep-alive and refresh | Upstream functionality retained; 35 Xiaomi data sources |
-| Native sleep-event monitor | Rootless Binder subscription and local diagnostic log verified |
-| Manual DND controls | Tested on Android 16; independent manual DND preserved in observed test |
-| Automatic sleep-triggered DND | Opt-in state machine implemented; end-to-end testing pending |
-| Wear OS Health Services capability probe | Debug only; ASLEEP not advertised on tested firmware |
-
-The goal is a single low-overhead app with independent, opt-in experimental modules, sharing one foreground service. No root, permanently connected phone, added sleep sensor classifier, or periodic sleep-state polling is required by the current monitor. Actual incremental battery use has not yet been measured.
+| **Automatic Sleep DND** | Requests DND when the native sleep detector reports sleep onset, and releases the app's DND rule when you wake up. |
+| **Complication Bridge** | Keeps the Xiaomi watch-face provider from being frozen by Android, helping custom Watch Face Format (WFF) faces continue receiving complication updates. Supports 35 Xiaomi data sources. |
+| **Independent controls** | Use either feature alone or both together. Disabling Automatic Sleep DND also stops its sleep subscription. |
+| **Standalone operation** | Runs directly on the watch, without root or a continuously connected phone. |
+| **Event-driven design** | Uses Xiaomi's existing sleep events instead of polling or implementing a second sleep detector. |
+| **Recovery and diagnostics** | Includes bounded cleanup retries, connection recovery, app-specific DND readback and optional developer tools. |
 
 ## Compatibility
 
-Test device: **Xiaomi Watch 5 (blenny)**, global firmware `OS3.0.3.70.WO61WMIXM`, Android 16 (API 36). Earlier static analysis includes firmware .68. Other Xiaomi watches, Redmi watches, regions and versions have not been validated.
+| | |
+| --- | --- |
+| Tested device | **Xiaomi Watch 5 (blenny)** |
+| Tested firmware | Global `OS3.0.3.70.WO61WMIXM` |
+| Tested Android version | Android 16 (API 36) |
+| Automatic DND requirement | Android 15 (API 35) or newer, with notification policy access |
 
-## Install / build
+Other Xiaomi Watch models, Redmi watches, firmware versions and regional variants have not been validated. This is not a generic sleep automation app for all Wear OS devices.
 
-For an available preview APK, see [Releases](../../releases). Alternatively build the source using Android Studio or the Gradle wrapper with JDK/Android SDK 37 installed:
+## Installation
 
-```sh
+The current preview is available as source code. There is no published APK release yet.
+
+### Build from source
+
+You need Git, the Android SDK 37, a compatible JDK for the project's Gradle wrapper, and ADB platform tools.
+
+```bash
+git clone https://github.com/balu100/mi-watch-bridge.git
+cd mi-watch-bridge
 ./gradlew :app:assembleDebug
+```
+
+On Windows, run:
+
+```powershell
+.\gradlew.bat :app:assembleDebug
+```
+
+Enable developer options and wireless debugging on the watch, pair/connect using ADB, and check its serial:
+
+```bash
+adb devices -l
 adb -s <watch-serial> install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-On Windows use `gradlew.bat`. The app uses package ID `com.lindepuu.mibridge.sleepdnd` to coexist with the upstream package. Disable the upstream complication bridge before using the combined app, to avoid duplicate bindings. ADB is only needed for sideloading and optional diagnostics, not normal operation.
+Replace `<watch-serial>` with the connected watch's actual serial or IP address and port.
 
-**Signing:** preview/debug APKs built on different machines may have different signing keys. An APK signed with a different key cannot update an existing installation. Build with the same local debug keystore to preserve existing app data; do not uninstall a running diagnostic build merely to update its branding. Export logs before any uninstall.
+**If you already use the original Mi Complication Bridge:** disable its bridge before enabling this fork to avoid duplicate bindings. This app has a separate package ID (`com.lindepuu.mibridge.sleepdnd`) and does not overwrite the original app.
 
-## Usage
+**Updating:** use the same local debug signing key to preserve app data. Builds signed with different keys cannot update an existing installation. Export diagnostic logs before uninstalling.
 
-- **Complication Bridge:** enable the switch, then use a custom WFF face. If previously frozen, tap Unfreeze and reselect the face if needed.
-- **Automatic Sleep DND:** grant DND access first, then enable the switch. It enables monitoring, clears any previous app test rule and waits for a new accepted transition. State 5 requests app DND ON; 4 requests OFF; 3 is ignored and duplicates do not reassert a successful ON. Turning the switch off stops monitoring and requests release of the app-owned DND rule. The complication bridge is independent.
-- **Developer tools:** tap the title seven times in succession to reveal standalone sleep diagnostics, raw status, and manual DND ON/OFF/status tests. Manual tests require automation to be off. Always turn test DND off afterward. Independent native/manual rules are not intentionally cleared.
-- Turn wireless debugging off when no longer needed. Enabled features use the existing direct-boot-aware foreground service.
+## Getting started
 
-## Research and testing
+The main screen has two independent switches.
 
-- [Current research findings](findings.md) — firmware, protocol, verified results, open hypotheses and next steps.
-- [Sleep/DND test guide](SLEEP_DND_TEST.md) — reproducible diagnostics and permission setup.
-- [Original complication bridge technical background](docs/complication-bridge.md) — upstream mechanism and supported data sources.
-- [Changelog](CHANGELOG.md)
+### Automatic Sleep DND
 
-Current milestone (2026-12-15): the first overnight diagnostic test delivered both state 5 (confirmed sleep) and state 4 (awake), with no recorded reconnect. State 3 appeared around both transitions and is ambiguous; invalid statistics also accompanied genuine-looking transitions. The timestamps matched the user's reported sleep/wake times. The next step is on-device testing of the opt-in automation now implemented. Initial subscription snapshots and pre-subscribe-success reports are ignored; disconnect, stop and startup recovery request OFF for the app-owned rule. A best-effort, inexact 12-hour non-wakeup alarm guards missed wake events. It may be delayed during suspend/Doze and is not guaranteed after force-stop or permission revocation. Alpha.3 also separates failed actuation from detected state, retries OFF with bounded non-wakeup backoff, avoids unbounded Binder retry queues and coalesces overlapping complication refresh batches within the same binding generation. A genuinely blocked synchronous Binder transaction is not forcibly interrupted. Alpha.4 reads back the app-owned implicit rule after requests, logs unknown/unconfirmed results, and fixes failed binding cleanup and retry backoff. Readback uses a public API with the observed AOSP implicit rule ID; vendor visibility and activation timing must be checked on the watch. Alpha.5 keeps cleanup pending on UNKNOWN readback and restores pending retry alarms during startup/update recovery without replenishing the retry budget. Persistent UNKNOWN can prevent later automatic activation; validate rule visibility on-device first. Alpha.6 also distinguishes absent implicit rules from unknown state when prior visibility was established, and associates retry deadlines with BOOT_COUNT to handle missed reboot broadcasts. Repeatability, automatic DND behavior and battery impact remain unverified.
+1. Open Mi Watch Bridge.
+2. Select **Grant DND access** if permission is missing.
+3. Return to the app and turn on **Automatic Sleep DND**.
+4. Use the watch normally. The app waits for a new accepted sleep event rather than activating DND based on the initial, potentially cached report.
 
-## Privacy and support
+The switch controls both native sleep monitoring and DND automation. Turning it off stops monitoring and requests deactivation of the app-owned DND rule. Native/manual DND rules are not intentionally changed.
 
-Sleep reports are kept in bounded, device-local no-backup logs. They may contain health information; review and redact logs before posting an issue. This repository publishes research notes, not raw personal bugreports, proprietary firmware binaries or device-specific identifiers. When reporting an issue, include firmware version, enabled module, expected behavior and redacted relevant events.
+If the watch does not expose the DND access settings screen, grant access from ADB:
+
+```bash
+adb -s <watch-serial> shell cmd notification allow_dnd com.lindepuu.mibridge.sleepdnd
+```
+
+If the app displays **Recovery pending**, restore DND access if necessary and use **Retry cleanup**. Unconfirmed rule state is not treated as verified success.
+
+### Complication Bridge
+
+1. Enable **Complication Bridge**.
+2. Select a compatible custom WFF watch face with Xiaomi complications.
+3. If updates remain frozen, use **Unfreeze** and reselect the watch face if necessary.
+
+The bridge is enabled by default; automatic sleep DND is opt-in. If you only need sleep automation, turn off Complication Bridge. When both features are disabled, the shared foreground service is no longer needed for normal monitoring.
+
+After setup, you can turn off wireless debugging. ADB is not required for normal operation.
+
+## How it works
+
+The sleep module listens to Xiaomi's native health service through a Binder subscription to Topic 5. It does not collect a new stream of heart-rate or motion measurements.
+
+| Native sleep state | Automation |
+| --- | --- |
+| `5` | Request app DND ON |
+| `4` | Request app DND OFF |
+| `3` or unsupported values | Ignore for state transitions |
+
+Initial subscription reports and reports received before successful subscription are ignored for actuation. Repeated sleep states do not continuously reassert DND. State detection and successful DND actuation are tracked separately.
+
+On Android 15+, the app uses its associated implicit Zen rule rather than deliberately changing unrelated DND rules or global notification policy. The priority notification policy determines which notifications may still interrupt you.
+
+Connection loss, service shutdown and restart recovery request cleanup of the app's rule. A best-effort 12-hour non-wakeup expiry protects against missed wake events. This is not a hard deadline: suspend, Doze, force-stop, permission revocation or unavailable rule readback can delay or prevent cleanup. Persistent unconfirmed cleanup can also prevent the next automatic activation.
+
+## Battery and privacy
+
+- No periodic sleep-state polling, extra sleep sensor sampling, application-acquired wakelock for sleep monitoring, or wakeup alarm for DND expiry/retries.
+- Both modules share one foreground service. The complication bridge intentionally keeps Xiaomi's watch-face provider runnable and may add power consumption.
+- Actual incremental battery use has not yet been measured.
+- Sleep diagnostics are stored locally in bounded no-backup logs (two files, up to 16 KiB each under normal operation).
+- Logs may contain health-related data. Review and redact them before sharing.
+
+## Developer tools and troubleshooting
+
+Tap the **Mi Watch Bridge** title seven times in succession to reveal Developer tools:
+
+- Read-only native sleep diagnostics, without DND automation.
+- Manual DND ON/OFF tests and app-rule/global DND status checks.
+- Detailed complication bridge and connection status.
+
+Disable automation before manual DND tests and always turn test DND off afterward. Hide the developer tools using the hide button or by tapping the title seven more times. Diagnostic-only monitoring remains active until explicitly stopped; its status is visible on the main screen.
+
+For debug builds, retrieve the current sleep log with:
+
+```bash
+adb -s <watch-serial> shell run-as com.lindepuu.mibridge.sleepdnd cat /data/user_de/0/com.lindepuu.mibridge.sleepdnd/no_backup/sleep-events.log
+```
+
+When [reporting an issue](../../issues), include your watch model, firmware, app version, enabled feature, expected and actual behavior, and relevant redacted logs.
+
+## Project status
+
+| Component | Status |
+| --- | --- |
+| Original complication bridge | Retained and extended with recovery improvements |
+| Native sleep/wake subscription | Verified in one natural overnight diagnostic test |
+| Manual DND and independent native/manual DND preservation | Verified in a separate on-device test |
+| Automatic sleep-to-DND cycle | Implemented; end-to-end watch validation pending |
+| Alpha.7 interface | Implemented; Android build and round-screen validation pending |
+| Battery impact | Measurement pending |
+
+## Documentation
+
+- [Research findings](findings.md) — firmware analysis, native sleep protocol and evidence.
+- [Sleep/DND testing guide](SLEEP_DND_TEST.md) — setup, diagnostics and regression checklist.
+- [Complication bridge technical background](docs/complication-bridge.md) — original mechanism and supported data sources.
+- [Changelog](CHANGELOG.md) — version history and reliability improvements.
 
 ## Credits
 
-The original complication bridge was developed by [lindepuu](https://github.com/lindepuu/wearos-mi-complication-bridge). This fork extends that work; existing source attribution is retained.
+Mi Watch Bridge builds on [Mi Complication Bridge](https://github.com/lindepuu/wearos-mi-complication-bridge) by [lindepuu](https://github.com/lindepuu). Original attribution is retained.
 
-### Simplified controls (alpha.7)
-
-The main screen has two independent switches: **Complication Bridge** and **Automatic Sleep DND**. Automatic Sleep DND controls both the native monitor and automation. If permission is missing, grant DND access and then explicitly enable the feature. Tap the title seven times in succession to reveal Developer tools (raw monitor-only mode, manual ON/OFF and DND status check). Tap seven times again or use Hide developer tools to hide them. Existing monitor-only opt-ins remain visible with a Stop diagnostics action. The main status reads the app rule when the UI is visible; it does not poll in the background. UNKNOWN or absent/hidden readback is not displayed as confirmed DND active.
+This is an independent community project, not affiliated with or endorsed by Xiaomi or Google.
