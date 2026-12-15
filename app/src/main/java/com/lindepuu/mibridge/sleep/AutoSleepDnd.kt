@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import android.provider.Settings
 import com.lindepuu.mibridge.manager.BridgeManager
 import com.lindepuu.mibridge.receiver.SleepDndExpiryReceiver
 
@@ -18,6 +19,14 @@ object AutoSleepDnd {
     private const val KEY_CLEANUP = "auto_dnd_cleanup_pending"
     private const val KEY_FAILURES = "auto_dnd_cleanup_failures"
     private const val KEY_RETRY_AT = "auto_dnd_cleanup_retry_elapsed"
+    private const val KEY_BOOT_COUNT = "auto_dnd_boot_count"
+    private const val KEY_RULE_SEEN = "auto_dnd_rule_seen"
+
+    private fun bootCount(context: Context): Int = try {
+        Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
+    } catch (_: Exception) {
+        -1
+    }
     private const val MAX_DURATION_MS = 12L * 60 * 60 * 1000
     private const val FALLBACK_DELAY_MS = 30L * 60 * 1000
 
@@ -93,6 +102,7 @@ object AutoSleepDnd {
             // Arm expiry and durably record ownership BEFORE requesting ON.
             schedule(context, until)
             check(prefs(context).edit().putLong(KEY_DEADLINE, until)
+                .putInt(KEY_BOOT_COUNT, bootCount(context)).remove(KEY_RULE_SEEN)
                 .remove(KEY_CLEANUP).remove(KEY_FAILURES).remove(KEY_RETRY_AT).commit()) {
                 "Cannot persist DND ownership"
             }
@@ -101,6 +111,11 @@ object AutoSleepDnd {
             log(context, "ON requested (state 5; best-effort 12h non-wakeup expiry)")
             val observed = SleepDndController.ownRuleState(context)
             log(context, "ON readback: $observed")
+            if (observed == "ACTIVE" || observed == "INACTIVE") {
+                if (!prefs(context).edit().putBoolean(KEY_RULE_SEEN, true).commit()) {
+                    log(context, "Could not persist rule visibility")
+                }
+            }
             // INACTIVE may mean the user disabled the rule or the platform
             // has not applied it yet. Do not reassert ON from readback.
             if (observed != "ACTIVE") log(context, "ON not confirmed; no automatic reassertion")
@@ -125,6 +140,7 @@ object AutoSleepDnd {
         if (until == 0L) return true
         val p = prefs(context)
         val failures = p.getInt(KEY_FAILURES, 0)
+        var seen = p.getBoolean(KEY_RULE_SEEN, false)
         // Do not abort an OFF request just because recording cleanup failed.
         if (!p.edit().putBoolean(KEY_CLEANUP, true).commit()) {
             log(context, "Could not persist cleanup flag; attempting OFF anyway")
@@ -133,11 +149,17 @@ object AutoSleepDnd {
             SleepDndController.setEnabled(context, false)
             val observed = SleepDndController.ownRuleState(context)
             log(context, "OFF readback: $observed")
-            // UNKNOWN is not proof of release. Keep the durable marker and
-            // bounded cleanup retries for both ACTIVE and UNKNOWN results.
-            check(observed == "INACTIVE") { "App ZenRule OFF not confirmed ($observed)" }
+            if (observed == "ACTIVE" || observed == "INACTIVE") seen = true
+            // Only a positively observed implicit rule may later be treated
+            // as removed when the owned-rule listing no longer contains it.
+            // Never clear ownership for an unobservable rule or IPC error.
+            val confirmed = observed == "INACTIVE" ||
+                (observed == "ABSENT_OR_HIDDEN" && seen)
+            check(confirmed) { "App ZenRule OFF not confirmed ($observed)" }
+            if (observed == "ABSENT_OR_HIDDEN") log(context, "Previously visible app rule now absent")
             check(p.edit().remove(KEY_DEADLINE).remove(KEY_CLEANUP)
-                .remove(KEY_FAILURES).remove(KEY_RETRY_AT).commit()) {
+                .remove(KEY_FAILURES).remove(KEY_RETRY_AT).remove(KEY_BOOT_COUNT)
+                .remove(KEY_RULE_SEEN).commit()) {
                 "Cannot clear DND ownership marker"
             }
             runCatching { alarm(context).cancel(expiryIntent(context)) }
@@ -150,6 +172,7 @@ object AutoSleepDnd {
             val delay = DndRetryPolicy.alarmDelayMs(nextFailure)
             val next = SystemClock.elapsedRealtime() + if (delay > 0) delay else FALLBACK_DELAY_MS
             val persisted = p.edit().putLong(KEY_DEADLINE, until).putBoolean(KEY_CLEANUP, true)
+                .putInt(KEY_BOOT_COUNT, bootCount(context)).putBoolean(KEY_RULE_SEEN, seen)
                 .putInt(KEY_FAILURES, nextFailure).putLong(KEY_RETRY_AT, next).commit()
             if (!persisted) log(context, "Cleanup marker persistence failed")
             log(context, "OFF failed ($reason): ${e.message}; cleanup pending")
@@ -189,7 +212,13 @@ object AutoSleepDnd {
         }
         val p = prefs(context)
         val at = p.getLong(KEY_RETRY_AT, 0L)
-        if (SystemClock.elapsedRealtime() >= at) {
+        val currentBoot = bootCount(context)
+        val savedBoot = p.getInt(KEY_BOOT_COUNT, -1)
+        if (currentBoot < 0 || currentBoot != savedBoot) {
+            // Legacy markers, unavailable boot count or a missed boot
+            // broadcast must not restore a deadline from another boot.
+            release(context, "$reason (boot changed or unknown)")
+        } else if (SystemClock.elapsedRealtime() >= at) {
             release(context, reason)
         } else if (DndRetryPolicy.alarmDelayMs(p.getInt(KEY_FAILURES, 0)) > 0) {
             try {

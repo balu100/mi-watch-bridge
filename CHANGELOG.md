@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.6 — 2026-12-15
+
+- Distinguish an unavailable rule state from a successful owned-rule listing with the implicit ID absent. Accept absence for cleanup only if this ownership session previously observed that rule as ACTIVE or INACTIVE. Retain ownership for unverified absence, unavailable policy access, and query failures. No changes to unrelated rules.
+- Persist Android BOOT_COUNT with ownership and retry deadlines. Startup recovery immediately attempts cleanup rather than rearming a deadline from a different or unknown boot, including legacy markers and missed boot broadcasts.
+- No new polling, sensors, wakeup alarms or acquired wakelocks. Implicit-rule visibility still needs device validation.
+
 ## 0.1.0-alpha.5 — 2026-12-15
 
 - Keep ownership and bounded OFF retries when the implicit ZenRule readback is UNKNOWN, not only when it is ACTIVE. Only INACTIVE confirms cleanup. On firmware with permanently unavailable readback, automation can remain cleanup-pending and skip future sleep activation until confirmation becomes possible.

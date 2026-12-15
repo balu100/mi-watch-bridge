@@ -38,9 +38,19 @@ object SleepDndController {
         return try {
             val nm = manager(context)
             val id = "implicit_" + context.packageName
+            if (!nm.isNotificationPolicyAccessGranted) return "UNKNOWN"
             when (nm.getAutomaticZenRuleState(id)) {
                 Condition.STATE_TRUE -> "ACTIVE"
                 Condition.STATE_FALSE -> "INACTIVE"
+                Condition.STATE_UNKNOWN -> {
+                    // A successful owned-rule listing can distinguish a
+                    // missing ID from a visible rule with unknown state.
+                    // OEMs may hide implicit rules; callers must require
+                    // prior positive visibility before accepting absence.
+                    val visible = nm.getAutomaticZenRules().containsKey(id)
+                    if (!visible && nm.isNotificationPolicyAccessGranted)
+                        "ABSENT_OR_HIDDEN" else "UNKNOWN"
+                }
                 else -> "UNKNOWN"
             }
         } catch (_: Exception) {

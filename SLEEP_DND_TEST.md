@@ -115,3 +115,8 @@ Use Check DND status to compare App rule (ACTIVE/INACTIVE/UNKNOWN) with Global D
 - UNKNOWN and ACTIVE after an OFF request both retain ownership and enter the bounded cleanup path; only INACTIVE clears ownership. A persistently unavailable API may prevent future automatic ON even when the rule is actually inactive. Do not equate global DND OFF with app-rule confirmation.
 - Simulate cancellation of a pending cleanup alarm during process restart/update: startup recovery must re-arm at the original deadline, not increment the failure count. If overdue, attempt OFF now. If the automatic retry budget was exhausted, do not schedule another automatic retry; normal screen/app/boot events and explicit cleanup remain recovery opportunities.
 - Reboot still attempts immediate cleanup rather than trusting a previous boot's elapsedRealtime deadline.
+
+## Alpha.6 rule deletion and reboot recovery
+
+- If a previously observed implicit rule is deleted while automatically active, a successful owned-rule listing without that ID (ABSENT_OR_HIDDEN) allows cleanup to finish. A visible rule with UNKNOWN state, a failed query, or absence without prior visibility must retain the marker. This relies on the firmware implementing the public owned-rule listing consistently; verify on device before treating it as definitive.
+- Startup recovery compares the stored BOOT_COUNT to the current count. Different/missing counts immediately attempt OFF; a same-boot pending retry restores its original deadline. A failure records the current boot and keeps the existing bounded retry count. No new periodic work.
