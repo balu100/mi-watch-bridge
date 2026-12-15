@@ -8,6 +8,7 @@ A standalone Wear OS companion app for Xiaomi Watch 5, extending [Mi Complicatio
 ![Platform](https://img.shields.io/badge/platform-Wear%20OS-blue)
 ![Device](https://img.shields.io/badge/device-Xiaomi%20Watch%205-orange)
 ![Root](https://img.shields.io/badge/root-not%20required-brightgreen)
+[![Download APK](https://img.shields.io/badge/download-APK-brightgreen)](https://github.com/balu100/mi-watch-bridge/releases/download/v0.1.0-alpha.7/Mi-Watch-Bridge-v0.1.0-alpha.7.apk)
 
 > [!IMPORTANT]
 > **Experimental alpha.** Native sleep/wake callbacks and manual DND control have been verified separately on the watch. The current combined automatic DND implementation, redesigned interface and incremental battery consumption still require on-device validation. Do not rely on this preview for critical notification behavior.
@@ -36,7 +37,26 @@ Other Xiaomi Watch models, Redmi watches, firmware versions and regional variant
 
 ## Installation
 
-The current preview is available as source code. There is no published APK release yet.
+### Download APK
+
+**[Download Mi Watch Bridge v0.1.0-alpha.7 APK](https://github.com/balu100/mi-watch-bridge/releases/download/v0.1.0-alpha.7/Mi-Watch-Bridge-v0.1.0-alpha.7.apk)** · [Release notes and all downloads](../../releases)
+
+This is a debug-signed alpha prerelease, not a production release.
+
+Enable developer options and wireless debugging on the watch, then pair/connect using ADB. Run the following in the directory containing the downloaded APK:
+
+```bash
+adb devices -l
+adb -s <watch-serial> install -r Mi-Watch-Bridge-v0.1.0-alpha.7.apk
+```
+
+Replace `<watch-serial>` with your watch's actual serial or IP address and port.
+
+SHA-256 (published release asset):
+
+```text
+7c55469fb031c0e951a087ed6d0e91fff087e4953f76eef15d3c6531e195fc5c
+```
 
 ### Build from source
 
@@ -65,7 +85,7 @@ Replace `<watch-serial>` with the connected watch's actual serial or IP address 
 
 **If you already use the original Mi Complication Bridge:** disable its bridge before enabling this fork to avoid duplicate bindings. This app has a separate package ID (`com.lindepuu.mibridge.sleepdnd`) and does not overwrite the original app.
 
-**Updating:** use the same local debug signing key to preserve app data. Builds signed with different keys cannot update an existing installation. Export diagnostic logs before uninstalling.
+**Updating:** APK updates must use the same signing key as the installed app. A locally built debug APK may be signed differently from the published APK. Do not uninstall just to resolve a signature mismatch without first disabling automation and exporting any diagnostic logs you want to keep.
 
 ## Getting started
 
@@ -148,7 +168,7 @@ When [reporting an issue](../../issues), include your watch model, firmware, app
 | Native sleep/wake subscription | Verified in one natural overnight diagnostic test |
 | Manual DND and independent native/manual DND preservation | Verified in a separate on-device test |
 | Automatic sleep-to-DND cycle | Implemented; end-to-end watch validation pending |
-| Alpha.7 interface | Implemented; Android build and round-screen validation pending |
+| Alpha.7 interface | APK prerelease published; on-device and round-screen validation pending |
 | Battery impact | Measurement pending |
 
 ## Documentation
