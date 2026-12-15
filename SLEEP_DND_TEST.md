@@ -108,3 +108,10 @@ For battery comparison, unplug the charger, record time/level and full batteryst
 ## Alpha.4 readback validation
 
 Use Check DND status to compare App rule (ACTIVE/INACTIVE/UNKNOWN) with Global DND. Expect INACTIVE before sleep, then ON requested and ON readback: ACTIVE at state 5; OFF requested and OFF readback: INACTIVE at state 4. The readback is immediate and does not guarantee effective notification behavior or eventual platform state. UNKNOWN is not a confirmed OFF or ON. If the readback is ACTIVE after OFF, the existing bounded cleanup retry is used. ON mismatch is logged, not reasserted, to preserve user control. Verify both transitions independently using dumpsys notification and actual vibration behavior. A missing source timestamp still limits freshness; a permanently stuck Binder transaction is not forcibly canceled. If an earlier cleanup is still pending at a fresh sleep event, automation intentionally skips ON rather than reassert after delayed cleanup.
+
+## Alpha.5 cleanup confirmation and lost alarm recovery
+
+- Before overnight automation, check the app rule readback while OFF. It should report INACTIVE, not UNKNOWN. For a stronger device check, disable automation, use Test DND ON/OFF and Check DND status, and compare with dumpsys notification. Re-enable automation only after OFF.
+- UNKNOWN and ACTIVE after an OFF request both retain ownership and enter the bounded cleanup path; only INACTIVE clears ownership. A persistently unavailable API may prevent future automatic ON even when the rule is actually inactive. Do not equate global DND OFF with app-rule confirmation.
+- Simulate cancellation of a pending cleanup alarm during process restart/update: startup recovery must re-arm at the original deadline, not increment the failure count. If overdue, attempt OFF now. If the automatic retry budget was exhausted, do not schedule another automatic retry; normal screen/app/boot events and explicit cleanup remain recovery opportunities.
+- Reboot still attempts immediate cleanup rather than trusting a previous boot's elapsedRealtime deadline.

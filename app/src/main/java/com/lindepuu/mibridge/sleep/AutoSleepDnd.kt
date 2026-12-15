@@ -133,10 +133,9 @@ object AutoSleepDnd {
             SleepDndController.setEnabled(context, false)
             val observed = SleepDndController.ownRuleState(context)
             log(context, "OFF readback: $observed")
-            check(observed != "ACTIVE") { "App ZenRule still active after OFF request" }
-            // UNKNOWN can mean the rule was removed or cannot be queried on
-            // this firmware. Preserve compatibility with the tested API; do
-            // not claim confirmed OFF when readback is unavailable.
+            // UNKNOWN is not proof of release. Keep the durable marker and
+            // bounded cleanup retries for both ACTIVE and UNKNOWN results.
+            check(observed == "INACTIVE") { "App ZenRule OFF not confirmed ($observed)" }
             check(p.edit().remove(KEY_DEADLINE).remove(KEY_CLEANUP)
                 .remove(KEY_FAILURES).remove(KEY_RETRY_AT).commit()) {
                 "Cannot clear DND ownership marker"
@@ -177,6 +176,29 @@ object AutoSleepDnd {
         retryActivation = false
         if (isCleanupPending(context)) retryPending(context, reason)
         else release(context, reason)
+    }
+
+    // Startup/update recovery: the system may have dropped our pending alarm.
+    // Restore the existing deadline, not a fresh backoff or retry budget.
+    // Called only when recovering an ended session, never on a live sleep rule.
+    fun recoverSession(context: Context, reason: String) {
+        retryActivation = false
+        if (!isCleanupPending(context)) {
+            release(context, reason)
+            return
+        }
+        val p = prefs(context)
+        val at = p.getLong(KEY_RETRY_AT, 0L)
+        if (SystemClock.elapsedRealtime() >= at) {
+            release(context, reason)
+        } else if (DndRetryPolicy.alarmDelayMs(p.getInt(KEY_FAILURES, 0)) > 0) {
+            try {
+                schedule(context, at)
+                log(context, "Restored pending cleanup alarm ($reason)")
+            } catch (e: Exception) {
+                log(context, "Cleanup alarm restore failed ($reason): ${e.message}")
+            }
+        }
     }
 
     // Called on the existing screen-on path and app resume, or duplicate 4.

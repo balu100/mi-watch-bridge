@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.5 — 2026-12-15
+
+- Keep ownership and bounded OFF retries when the implicit ZenRule readback is UNKNOWN, not only when it is ACTIVE. Only INACTIVE confirms cleanup. On firmware with permanently unavailable readback, automation can remain cleanup-pending and skip future sleep activation until confirmation becomes possible.
+- Restore a missing pending cleanup alarm on startup/app update/app-open recovery at its original monotonic deadline. Recover overdue cleanup immediately; do not renew an exhausted retry budget. Boot recovery retains the immediate cleanup path because elapsedRealtime resets across reboot.
+- No new polling, wakeup alarms, or sensor requests.
+
 ## 0.1.0-alpha.4 — 2026-12-15
 
 - Read back the app-owned implicit ZenRule after each automatic ON/OFF request using the public API. Log ACTIVE, INACTIVE or UNKNOWN; never reassert ON because of a readback mismatch. A known ACTIVE after OFF uses the existing bounded cleanup path.

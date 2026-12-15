@@ -14,8 +14,8 @@ android {
         applicationId = "com.lindepuu.mibridge.sleepdnd"
         minSdk = 30
         targetSdk = 37
-        versionCode = 5
-        versionName = "0.1.0-alpha.4"
+        versionCode = 6
+        versionName = "0.1.0-alpha.5"
     }
 
     buildTypes {

@@ -38,7 +38,7 @@ class BootReceiver : BroadcastReceiver() {
                 action == Intent.ACTION_BOOT_COMPLETED) {
                 AutoSleepDnd.release(context, "boot recovery")
             } else {
-                AutoSleepDnd.endSession(context, "update recovery")
+                AutoSleepDnd.recoverSession(context, "update recovery")
             }
         }
         if (!BridgeManager.shouldRunService(context)) {
