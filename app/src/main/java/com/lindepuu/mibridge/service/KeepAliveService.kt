@@ -95,6 +95,7 @@ class KeepAliveService : Service() {
             connected = true
             bindingInFlight = false
             retryCount = 0
+            BridgeManager.noteComplicationConnection()
             recordState(connected = true, binding = false, error = null)
             // Automatically nudge SysUI to refresh complications whenever we
             // (re)connect - recovers a subscription that died while we were
@@ -137,6 +138,7 @@ class KeepAliveService : Service() {
             connected = true
             bindingInFlight = false
             retryCount = 0
+            BridgeManager.noteComplicationConnection()
             recordState(connected = true, binding = false, error = null)
             serviceScope.launch {
                 BridgeManager.requestComplicationRefresh(applicationContext)
@@ -157,7 +159,7 @@ class KeepAliveService : Service() {
             AutoSleepDnd.retryPending(this@KeepAliveService, "screen on")
             if (!BridgeManager.isBridgeEnabled(this@KeepAliveService)) return
             if (!connected && !bindingInFlight) {
-                scheduleRebind(0)
+                if (rebindAtUptime == Long.MAX_VALUE) scheduleRebind(0)
                 return
             }
             val now = SystemClock.elapsedRealtime()
@@ -191,8 +193,10 @@ class KeepAliveService : Service() {
             // already connected (stale state recovery).
             if (source == "manual") {
                 dropConnection()
+                scheduleRebind(0)
+            } else if (rebindAtUptime == Long.MAX_VALUE) {
+                scheduleRebind(0)
             }
-            scheduleRebind(0)
         } else {
             cancelRebind()
             dropConnection()
@@ -386,7 +390,6 @@ class KeepAliveService : Service() {
                 // was not bound - fine
             }
         }
-        connection = null
         connected = false
         bindingInFlight = false
     }

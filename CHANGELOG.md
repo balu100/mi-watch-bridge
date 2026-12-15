@@ -5,7 +5,7 @@
 - Keep failed DND OFF cleanup separate from detected state; retry once on a duplicate wake, then use bounded non-wakeup backoff (1/5/30 minutes, failure-only).
 - Retain the ownership marker on cleanup/persistence failure; retry on existing screen-on/app resume events. Retry ON on a duplicate only after a known pre-request failure, not after a submitted request.
 - Detect subscription IPC timeout and wait for the serialized Binder worker instead of queuing repeated attempts behind a blocked call. A truly hung Binder call may still require process restart.
-- Give complication bridge bindings unique connection identities, cancel obsolete timeout/rebind tasks, and coalesce refresh batches within 5 seconds. Existing 60-second screen throttle and both destinations are retained.
+- Give complication bridge bindings unique connection identities, cancel obsolete timeout/rebind tasks, and coalesce refresh batches within 5 seconds for the same binding generation. Existing 60-second screen throttle and both destinations are retained.
 - No new regular polling, sensor requests, wakeup alarms or acquired wakelocks. Actual power impact and Android integration still need device tests.
 
 ## 0.1.0-alpha.2 — 2026-12-15

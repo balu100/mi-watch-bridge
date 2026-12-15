@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Small coordinator: user toggle, status snapshot, and the platform-side
@@ -157,7 +158,10 @@ object BridgeManager {
     // ---------------------------------------------------------------- recovery nudge
 
     private val refreshMutex = Mutex()
+    private val bindingGeneration = AtomicLong()
+    private var lastRefreshGeneration = -1L
     private var lastRefreshElapsed = -1L
+    fun noteComplicationConnection() { bindingGeneration.incrementAndGet() }
     private const val REFRESH_COALESCE_MS = 5000L
 
     /**
@@ -170,39 +174,46 @@ object BridgeManager {
     suspend fun requestComplicationRefresh(context: Context): Boolean =
         withContext(Dispatchers.IO) {
             refreshMutex.withLock {
-            if (!isBridgeEnabled(context)) return@withLock false
-            val now = SystemClock.elapsedRealtime()
-            if (lastRefreshElapsed >= 0 && now - lastRefreshElapsed < REFRESH_COALESCE_MS) {
-                return@withLock true // recent batch already dispatched, not delivery confirmation
-            }
-            val appContext = context.applicationContext
-            val dummyPendingIntent = PendingIntent.getActivity(
-                appContext,
-                0,
-                Intent(""),
-                PendingIntent.FLAG_IMMUTABLE
-            )
-            var anyOk = false
-            for (source in XIAOMI_COMPLICATION_DATA_SOURCES) {
-                try {
-                    val component = ComponentName(WATCHFACE_PACKAGE, source)
-                    for (targetPkg in listOf("com.google.wear.services", "com.google.android.wearable.app")) {
-                        val intent = Intent(ACTION_REQUEST_UPDATE_ALL).apply {
-                            setPackage(targetPkg)
-                            putExtra(EXTRA_PACKAGE_NAME, WATCHFACE_PACKAGE)
-                            putExtra(EXTRA_PROVIDER_COMPONENT, component)
-                            putExtra(EXTRA_PENDING_INTENT, dummyPendingIntent)
-                        }
-                        appContext.sendBroadcast(intent)
-                    }
-                    anyOk = true
-                } catch (t: Throwable) {
-                    Log.d(TAG, "Update broadcast skipped for $source: ${t.message}")
+                if (!isBridgeEnabled(context)) return@withLock false
+                val now = SystemClock.elapsedRealtime()
+                val generation = bindingGeneration.get()
+                if (lastRefreshGeneration == generation && lastRefreshElapsed >= 0 &&
+                    now - lastRefreshElapsed < REFRESH_COALESCE_MS) {
+                    return@withLock true // recent batch already dispatched, not delivery confirmation
                 }
-            }
-            if (anyOk) lastRefreshElapsed = SystemClock.elapsedRealtime()
-            Log.i(TAG, "Requested complication refresh across Xiaomi sources (anyOk=$anyOk)")
-            anyOk
+                val appContext = context.applicationContext
+                val dummyPendingIntent = PendingIntent.getActivity(
+                    appContext,
+                    0,
+                    Intent(""),
+                    PendingIntent.FLAG_IMMUTABLE
+                )
+                var anyOk = false
+                var allOk = true
+                for (source in XIAOMI_COMPLICATION_DATA_SOURCES) {
+                    try {
+                        val component = ComponentName(WATCHFACE_PACKAGE, source)
+                        for (targetPkg in listOf("com.google.wear.services", "com.google.android.wearable.app")) {
+                            val intent = Intent(ACTION_REQUEST_UPDATE_ALL).apply {
+                                setPackage(targetPkg)
+                                putExtra(EXTRA_PACKAGE_NAME, WATCHFACE_PACKAGE)
+                                putExtra(EXTRA_PROVIDER_COMPONENT, component)
+                                putExtra(EXTRA_PENDING_INTENT, dummyPendingIntent)
+                            }
+                            appContext.sendBroadcast(intent)
+                        }
+                        anyOk = true
+                    } catch (t: Throwable) {
+                        allOk = false
+                        Log.d(TAG, "Update broadcast skipped for $source: ${t.message}")
+                    }
+                }
+                if (anyOk && allOk) {
+                    lastRefreshGeneration = generation
+                    lastRefreshElapsed = SystemClock.elapsedRealtime()
+                }
+                Log.i(TAG, "Requested complication refresh across Xiaomi sources (anyOk=$anyOk)")
+                anyOk
             }
         }
 
