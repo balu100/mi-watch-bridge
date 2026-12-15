@@ -1,6 +1,6 @@
 # Xiaomi Watch 5 — native integration findings
 
-**Public research checkpoint | 2026-12-14 | Alpha diagnostic phase**
+**Public research checkpoint | 2026-12-15 | First overnight callback validation**
 
 This is a consolidated, public-safe revision of the investigation notes (including findings-v2). Exact private health statistics, personal sleep timestamps, host paths and raw diagnostic archives are omitted. Firmware offsets and technical observations are retained. The notes distinguish runtime evidence, static reconstruction and hypotheses; no firmware fix has been deployed.
 
@@ -14,14 +14,14 @@ Implement reliable, native sleep-triggered Do Not Disturb on Xiaomi Watch 5 (ble
 | Native physiological detector | Genuine onset and wake transitions observed in MCU offline logs |
 | Automatic screen sleep behavior | Wrist tilt suppressed during sleep and restored on wake |
 | Xiaomi Binder interface | Binding, subscribe result 0, and callback delivery verified |
-| Live Topic 5 onset/wake delivery | Not yet verified by third-party app |
+| Live Topic 5 onset/wake delivery | State 5 and 4 received during one natural overnight test; independent timing correlation and repeatability pending |
 | Daytime state 3 | Associated with historical-statistics refresh; exact raw state unknown |
 | CPC config ACK | Expected type 20, received type 8; mismatch and retry verified |
 | Native automatic system sleep mode | Implementation identified; enabled behavior / Android DND integration unverified |
 | WHS ASLEEP | Not advertised on tested firmware |
 | Direct CPC access | Reflection probe fails before JNI; likely hidden API, not conclusively confirmed |
 
-**Current decision:** read-only monitoring; no automatic DND until a validated input source is available.
+**Current decision:** Topic 5 is now the primary candidate for experimental automatic DND. The installed build is still read-only; a separate opt-in automation state machine and end-to-end testing are next.
 
 ## 2. Device and diagnostic implementation
 
@@ -33,7 +33,7 @@ Package `com.lindepuu.mibridge.sleepdnd`. Diagnostic baseline commit `d3dd7abf18
 adb shell run-as com.lindepuu.mibridge.sleepdnd cat /data/user_de/0/com.lindepuu.mibridge.sleepdnd/no_backup/sleep-events.log
 ```
 
-As of the latest daytime check, all received sleep reports were state 3; no state 4, 5 or DailyRemind event was recorded. Initial reports may be cached, and subsequent reports are not proof of freshness. Manual test DND uses the modern app-associated Zen rule; do not clear a user's unrelated rule.
+Before the first overnight test, all received sleep reports were state 3. The overnight test changed that conclusion (see section 4). No DailyRemind event was observed. Initial reports may be cached, and subsequent reports are not proof of freshness. Manual test DND uses the modern app-associated Zen rule; do not clear a user's unrelated rule.
 
 ## 3. Android protocol
 
@@ -69,6 +69,24 @@ The Vela AP log showed AWAKE → SLEEPING → SLEEPING_REAL → AWAKE on a captu
 A daytime MCU historical-statistics recalculation immediately preceded `received TopicSleepMsg`, topic cache update, and an app state-3 callback while awake. Its duration/score matched historical data. That establishes association, not raw enum contents. The native report path copies historical statistics even during live events, so nonzero duration cannot identify stale events.
 
 Manual DND was active before onset and remained active after wake in the recorded night. The absence of a sleep-cause DND transition is therefore confounded; do not claim native automatic DND was proven broken. Android persistent Health Services logs did not cover that overnight period.
+
+### First natural overnight test (2026-12-14 to 15)
+
+**Major result: both candidate transition states reached an ordinary third-party application through the existing Topic 5 subscription.** The app's persistent log contains seven new callbacks after the daytime baseline, with no intervening restart, reconnect or subscription entry recorded. Prior daytime diagnostics confirmed the foreground service and outgoing binding. This is runtime evidence of overnight callback delivery, not proof of continuous process execution or of all source-state timestamps.
+
+The sequence below preserves event ordering and payload characteristics without publishing personal sleep times or valid sleep statistics:
+
+| Phase | Callback sequence | Observations |
+| --- | --- | --- |
+| Before confirmed sleep | 3 | Ambiguous enum |
+| Sleep-entry burst | 3 → 5 → 3 | All within 87 ms; 3 followed 5 by less than 1 ms |
+| Wake burst | 3 → 4 → 4 | All within 511 ms; repeated 4 carried updated sleep statistics |
+
+The interval between the 5 and first 4 is consistent with a night's sleep. The user-provided application log does not include independent MCU event timestamps; correlation with actual sleep/wake times and repeatability remain to be established.
+
+All transition reports before the final statistics update contain duration 0, evaluation 0 and the same impossible quality score (587801472). The final state-4 report has plausible sleep statistics. This confirms invalid statistics can accompany the otherwise meaningful candidate states; it does not by itself establish the cause (uninitialized native fields, serialization or decoding defect). A rule that rejects reports based on score or requires nonzero duration would miss both candidate transitions.
+
+**Proposed policy:** ignore state 3 entirely, ignore the initial report after each subscription, treat subsequent 5 as candidate entry and 4 as candidate exit, make duplicate events idempotent. Do not treat 3 as wake or require a clean statistics payload. Preserve independent manual/native DND. Test missed wake, disconnect/reconnect, permission revocation, restart, manual override and stale reports before calling automation reliable. One observed night is not a measured error rate. No automation was active in this test.
 
 ### CPC config acknowledgment mismatch
 
@@ -151,11 +169,11 @@ Bugreport do_mcu_log:1 produced a nested 22411_log.tar.gz in FS/data/miwear_comm
 
 ## 7. Next milestones
 
-1. **Natural overnight test:** keep existing subscriber enabled; manual/scheduled DND off if appropriate; disconnect ADB; collect current + rotated log and optionally one post-wake bugreport. Validate native event correspondence and continuous screen-off delivery.
-2. **If 5 and 4 arrive correctly:** prototype an explicitly experimental state machine ignoring ambiguous 3, initial/reconnect snapshots until validated, preserving separate DND ownership. Test duplicates, missing wake, restart, manual override and power cost before enabling by default.
-3. **If events do not arrive:** finish Core Service CPC property registration mapping; identify an existing legitimate exported path for AP DeviceUsageStatus or system sleep mode. Do not weaken hidden-API enforcement, SELinux, or firmware trust.
+1. **First overnight test:** complete for candidate state delivery (5 and 4 observed). Correlate with actual/native sleep times and repeat across nights.
+2. **Experimental automation:** prototype an opt-in state machine ignoring ambiguous 3 and initial/reconnect snapshots, preserving separate DND ownership. Test duplicates, missing wake, restart, manual override and power cost before enabling by default.
+3. **Alternative input research:** keep Core Service CPC property registration mapping as a fallback if Topic 5 proves unreliable. Do not weaken hidden-API enforcement, SELinux, or firmware trust.
 4. Continue static analysis of candidate sensor report initialization, descriptor/raw bytes and separate ACK construction as useful. No claim of fixed vendor firmware.
 
 ## 8. Evidence and limits
 
-Private evidence: matching OTA, watch5-mcu-main.zip, resource images, APK/framework/native extracts, and watch5-deep-diagnostics.zip (12 files, nested MCU logs). Published notes retain technical summaries and offsets, not the raw proprietary binaries or private health logs. Prior findings-v2 included original line references, detailed captures and artifact hashes; retained privately. This checkpoint carries forward verified observations and explicitly marked hypotheses; it is not a new binary-level validation pass. Only the diagnostic application and manual DND behavior are demonstrated; automatic DND and incremental battery impact are unverified.
+Private evidence: matching OTA, watch5-mcu-main.zip, resource images, APK/framework/native extracts, and watch5-deep-diagnostics.zip (12 files, nested MCU logs). Published notes retain technical summaries and offsets, not the raw proprietary binaries or private health logs. Prior findings-v2 included original line references, detailed captures and artifact hashes; retained privately. This checkpoint carries forward verified observations and explicitly marked hypotheses; it is not a new binary-level validation pass. The diagnostic application, one overnight delivery of both candidate transition states, and manual DND behavior are demonstrated. Automatic DND, transition repeatability and incremental battery impact remain unverified.

@@ -14,7 +14,7 @@ Mi Watch Bridge extends [Mi Complication Bridge](https://github.com/lindepuu/wea
 | WFF complication keep-alive and refresh | Upstream functionality retained; 35 Xiaomi data sources |
 | Native sleep-event monitor | Rootless Binder subscription and local diagnostic log verified |
 | Manual DND controls | Tested on Android 16; independent manual DND preserved in observed test |
-| Automatic sleep-triggered DND | Research in progress; live sleep/wake delivery not yet validated |
+| Automatic sleep-triggered DND | State 5/4 delivered in first overnight test; automation not yet enabled |
 | Wear OS Health Services capability probe | Debug only; ASLEEP not advertised on tested firmware |
 
 The goal is a single low-overhead app with independent, opt-in experimental modules, sharing one foreground service. No root, permanently connected phone, added sleep sensor classifier, or periodic sleep-state polling is required by the current monitor. Actual incremental battery use has not yet been measured.
@@ -50,7 +50,7 @@ On Windows use `gradlew.bat`. The app uses package ID `com.lindepuu.mibridge.sle
 - [Original complication bridge technical background](docs/complication-bridge.md) — upstream mechanism and supported data sources.
 - [Changelog](CHANGELOG.md)
 
-Current milestone: verify state 5 (confirmed sleep) and state 4 (awake) on a continuous, isolated natural sleep/wake cycle. State 3 is ambiguous because Android's generated enum parser defaults invalid or absent values to 3. Do not equate the first or subsequent callback with fresh state. Do not activate automation until both transitions and safe reconnect behavior have been validated.
+Current milestone (2026-12-15): the first overnight diagnostic test delivered both state 5 (confirmed sleep) and state 4 (awake), with no recorded reconnect. State 3 appeared around both transitions and is ambiguous; invalid statistics also accompanied genuine-looking transitions. The next step is opt-in experimental automation using only candidate states 5/4, with safe DND ownership and reconnect handling. Independent timing correlation, repeatability and automatic DND behavior remain unverified.
 
 ## Privacy and support
 

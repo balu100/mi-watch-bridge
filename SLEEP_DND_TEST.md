@@ -77,4 +77,4 @@ The probe intentionally does not auto-register at boot. Release manifest and run
 
 ## Current milestone
 
-No observed third-party state 4/5 callbacks yet. State 3 is ambiguous. Keep the existing read-only build running for an isolated overnight test; do not restart merely for rebranding. Check the Xiaomi-side binding with `adb shell dumpsys activity services com.xiaomi.miwear.healthservices`. Compare both current and rotated logs after waking. Do not enable automatic DND based on an unvalidated report.
+First overnight test (2026-12-15): state 5 and 4 both reached the subscriber, interleaved with ambiguous 3 and duplicate 4. The build remains read-only. Next: independently correlate timestamps and validate opt-in automation, including missing events and reconnects. Check the Xiaomi-side binding with `adb shell dumpsys activity services com.xiaomi.miwear.healthservices`. Compare current and rotated logs after waking. Never use state 3 or statistics validity alone as a transition trigger.
