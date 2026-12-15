@@ -36,6 +36,28 @@ public final class SleepMonitor {
             UNSUBSCRIBE = 5, DAILY_REMIND = 5, TOPIC_REPORT = 7;
     private static final long MAX_LOG_BYTES = 16 * 1024;
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
+    // Main-thread-owned count includes queued unsubscribe and in-flight IPC.
+    // Never enqueue a new subscription behind a permanently stuck Binder call.
+    private static final Handler BINDER_MAIN = new Handler(Looper.getMainLooper());
+    private static int pendingBinderOperations;
+    private static SleepMonitor waitingForBinder;
+    private static void submitBinder(Runnable task) {
+        pendingBinderOperations++;
+        WORKER.execute(() -> {
+            try { task.run(); }
+            finally {
+                BINDER_MAIN.post(() -> {
+                    pendingBinderOperations--;
+                    if (pendingBinderOperations == 0 && waitingForBinder != null) {
+                        SleepMonitor next = waitingForBinder;
+                        waitingForBinder = null;
+                        next.connect();
+                    }
+                });
+            }
+        });
+    }
+
     private static volatile String status = "Not running";
     private static volatile String lastReport = "";
     private final Context context;
@@ -67,6 +89,7 @@ public final class SleepMonitor {
             connect();
         } else {
             main.removeCallbacksAndMessages(null);
+            if (waitingForBinder == this) waitingForBinder = null;
             closeAttempt();
             lastReport = "";
             record("Monitoring stopped", "Off");
@@ -75,6 +98,14 @@ public final class SleepMonitor {
 
     private void connect() {
         if (!enabled || attempt != null) return;
+        if (pendingBinderOperations != 0) {
+            if (waitingForBinder != this) {
+                waitingForBinder = this;
+                record("Previous Binder operation still pending; no additional IPC queued",
+                        "Waiting for Binder worker");
+            }
+            return;
+        }
         Attempt a = new Attempt();
         attempt = a;
         Intent intent = new Intent(PKG + ".action.BIND_MI_HEALTH_SERVICE");
@@ -85,9 +116,7 @@ public final class SleepMonitor {
                 retry(a, "bindService returned false");
                 return;
             }
-            main.postDelayed(() -> {
-                if (current(a) && a.remote == null) retry(a, "Connection timeout");
-            }, 30000);
+            main.postDelayed(a.timeout, 30000);
         } catch (RuntimeException e) {
             retry(a, "Bind failed: " + e);
         }
@@ -114,8 +143,10 @@ public final class SleepMonitor {
         AutoSleepDnd.INSTANCE.release(context, "subscription ended");
         if (a == null) return;
         a.active = false;
-        // Queued behind any in-flight subscribe; queued before the next attempt.
-        WORKER.execute(() -> {
+        main.removeCallbacks(a.timeout);
+        // At most one cleanup is queued for this attempt. A later connect
+        // waits for the worker to become idle (no periodic retry storm).
+        if (a.remote != null) submitBinder(() -> {
             IBinder binder = a.remote;
             if (binder != null && a.subscribeAttempted) {
                 try {
@@ -139,6 +170,11 @@ public final class SleepMonitor {
         boolean subscribeAttempted; // accessed only on WORKER
         boolean firstReport = true; // accessed only on main
         boolean subscribed; // accessed only on main; require successful subscribe before actuation
+        final Runnable timeout = () -> {
+            if (current(this) && !subscribed) {
+                retry(this, remote == null ? "Connection timeout" : "Subscription Binder timeout");
+            }
+        };
 
         final Binder callback = new Binder() {
             { attachInterface(null, CALLBACK); }
@@ -167,7 +203,11 @@ public final class SleepMonitor {
                             if (accepted != 0) {
                                 lastReport = accepted == 5 ? "ASLEEP (5)" : "AWAKE (4)";
                                 record("Accepted sleep transition: " + lastReport, null);
-                                AutoSleepDnd.INSTANCE.onState(context, accepted);
+                            }
+                            if (!first && subscribed && (report.state == 4 || report.state == 5)) {
+                                // Duplicates may retry explicit actuation failures,
+                                // but must never change the detected sleep state.
+                                AutoSleepDnd.INSTANCE.onState(context, report.state, accepted != 0);
                             }
                         });
                     } catch (RuntimeException e) {
@@ -196,8 +236,10 @@ public final class SleepMonitor {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
             if (!current(this) || remote != null) return;
             remote = binder;
+            main.removeCallbacks(timeout);
+            main.postDelayed(timeout, 30000);
             record("Connected: " + name.flattenToShortString(), "Subscribing");
-            WORKER.execute(() -> {
+            submitBinder(() -> {
                 if (!active) return;
                 try {
                     if (!SERVICE.equals(binder.getInterfaceDescriptor()))
@@ -211,6 +253,7 @@ public final class SleepMonitor {
                         if (!current(this)) return;
                         failures = 0;
                         subscribed = true;
+                        main.removeCallbacks(timeout);
                         record("subscribeTopic(5) result=0", "Subscribed");
                     });
                 } catch (Exception e) {

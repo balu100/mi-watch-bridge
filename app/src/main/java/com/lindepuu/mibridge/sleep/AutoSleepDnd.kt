@@ -9,17 +9,27 @@ import com.lindepuu.mibridge.manager.BridgeManager
 import com.lindepuu.mibridge.receiver.SleepDndExpiryReceiver
 
 /**
- * Main-thread coordinator for the already tested Android 15+ app-associated
- * implicit Zen rule. Independent native/manual rules are never changed.
- * Manual app test controls and automation must not share the rule concurrently.
+ * Main-thread coordinator for the app-associated implicit Zen rule.
+ * Detected state, requested rule ownership and failed cleanup are distinct.
+ * No global DND changes, periodic polling or wakeup alarms.
  */
 object AutoSleepDnd {
     private const val KEY_DEADLINE = "auto_dnd_owned_until_elapsed"
+    private const val KEY_CLEANUP = "auto_dnd_cleanup_pending"
+    private const val KEY_FAILURES = "auto_dnd_cleanup_failures"
+    private const val KEY_RETRY_AT = "auto_dnd_cleanup_retry_elapsed"
     private const val MAX_DURATION_MS = 12L * 60 * 60 * 1000
+    private const val FALLBACK_DELAY_MS = 30L * 60 * 1000
+
+    // In-memory only: at most one duplicate 5 can retry a known pre-request
+    // failure. Never reassert after ON was submitted or after manual override.
+    private var retryActivation = false
 
     private fun prefs(context: Context) = BridgeManager.getDevicePrefs(context)
     private fun deadline(context: Context) = prefs(context).getLong(KEY_DEADLINE, 0L)
     fun hasPendingOwnership(context: Context): Boolean = deadline(context) != 0L
+    fun isCleanupPending(context: Context): Boolean =
+        hasPendingOwnership(context) && prefs(context).getBoolean(KEY_CLEANUP, false)
 
     private fun alarm(context: Context): AlarmManager =
         requireNotNull(context.getSystemService(AlarmManager::class.java)) { "AlarmManager unavailable" }
@@ -28,14 +38,16 @@ object AutoSleepDnd {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )
 
+    private fun schedule(context: Context, at: Long) =
+        alarm(context).set(AlarmManager.ELAPSED_REALTIME, at, expiryIntent(context))
+
     private fun log(context: Context, event: String) {
         SleepMonitor.appendEvent(context, "Auto DND: " + event)
         BridgeManager.notifyStatusChanged()
     }
 
-    // Explicit user opt-in: start with this app's rule OFF, including any
-    // leftover manual test. Do not infer the effective global DND owner.
     fun prepare(context: Context) {
+        retryActivation = false
         if (hasPendingOwnership(context)) {
             check(release(context, "enable cleanup")) { "Previous app DND cleanup failed" }
         } else {
@@ -43,65 +55,124 @@ object AutoSleepDnd {
         }
     }
 
-    fun onState(context: Context, state: Int) {
+    // Only called for valid post-subscribe 4/5 reports. The filter keeps
+    // duplicates from changing detected state; failures can still be handled.
+    fun onState(context: Context, state: Int, transition: Boolean) {
         if (state == 4) {
-            release(context, "state 4")
+            retryActivation = false
+            if (transition || (isCleanupPending(context) &&
+                    DndRetryPolicy.retryDuplicateWake(prefs(context).getInt(KEY_FAILURES, 0)))) {
+                release(context, "state 4")
+            } else {
+                retryPending(context, "duplicate wake")
+            }
             return
         }
         if (state != 5 || !BridgeManager.isAutoDndEnabled(context) ||
             !BridgeManager.isSleepMonitorEnabled(context)) return
+        if (!transition && !retryActivation) return
+        // Consume any one-shot retry before attempting it.
+        retryActivation = false
         if (hasPendingOwnership(context)) {
             log(context, "ON skipped; previous ownership/cleanup still pending")
             return
         }
-        // Arm a one-shot, inexact NON-wakeup expiry before requesting ON.
-        // Persist ownership first so a killed process can clean up on restart.
-        // No exact alarm permission, new wake lock, repeating alarm or polling.
+
         val until = SystemClock.elapsedRealtime() + MAX_DURATION_MS
+        var requestInvoked = false
         try {
             if (!SleepDndController.hasAccess(context)) {
                 log(context, "ON skipped; notification policy access missing")
+                retryActivation = transition
                 return
             }
-            alarm(context).set(AlarmManager.ELAPSED_REALTIME, until, expiryIntent(context))
-            check(prefs(context).edit().putLong(KEY_DEADLINE, until).commit()) {
+            // Arm expiry and durably record ownership BEFORE requesting ON.
+            schedule(context, until)
+            check(prefs(context).edit().putLong(KEY_DEADLINE, until)
+                .remove(KEY_CLEANUP).remove(KEY_FAILURES).remove(KEY_RETRY_AT).commit()) {
                 "Cannot persist DND ownership"
             }
+            requestInvoked = true
             SleepDndController.setEnabled(context, true)
             log(context, "ON requested (state 5; best-effort 12h non-wakeup expiry)")
         } catch (e: Exception) {
             log(context, "ON failed: ${e.message}")
-            if (hasPendingOwnership(context)) {
+            val clean = if (hasPendingOwnership(context)) {
                 release(context, "activation failure")
             } else {
                 runCatching { alarm(context).cancel(expiryIntent(context)) }
+                true
             }
+            // A thrown platform request may have been applied remotely.
+            // Do not retry ON in that ambiguous case.
+            retryActivation = transition && !requestInvoked && clean
         }
     }
 
-    // Only touch the app's rule if we previously requested ownership.
-    // Keep the durable marker on failure; retry on later cleanup opportunities.
+    // Only release our own pending rule. Failed cleanup keeps ownership.
     fun release(context: Context, reason: String): Boolean {
-        if (!hasPendingOwnership(context)) return true
+        retryActivation = false
+        val until = deadline(context)
+        if (until == 0L) return true
+        val p = prefs(context)
+        val failures = p.getInt(KEY_FAILURES, 0)
+        // Do not abort an OFF request just because recording cleanup failed.
+        if (!p.edit().putBoolean(KEY_CLEANUP, true).commit()) {
+            log(context, "Could not persist cleanup flag; attempting OFF anyway")
+        }
         return try {
             SleepDndController.setEnabled(context, false)
-            check(prefs(context).edit().remove(KEY_DEADLINE).commit()) {
+            check(p.edit().remove(KEY_DEADLINE).remove(KEY_CLEANUP)
+                .remove(KEY_FAILURES).remove(KEY_RETRY_AT).commit()) {
                 "Cannot clear DND ownership marker"
             }
             runCatching { alarm(context).cancel(expiryIntent(context)) }
             log(context, "OFF requested ($reason)")
             true
         } catch (e: Exception) {
+            // SharedPreferences can change in-memory state even on a failed
+            // commit. Restore the marker and keep a conservative cleanup state.
+            val nextFailure = (failures + 1).coerceAtMost(4)
+            val delay = DndRetryPolicy.alarmDelayMs(nextFailure)
+            val next = SystemClock.elapsedRealtime() + if (delay > 0) delay else FALLBACK_DELAY_MS
+            val persisted = p.edit().putLong(KEY_DEADLINE, until).putBoolean(KEY_CLEANUP, true)
+                .putInt(KEY_FAILURES, nextFailure).putLong(KEY_RETRY_AT, next).commit()
+            if (!persisted) log(context, "Cleanup marker persistence failed")
             log(context, "OFF failed ($reason): ${e.message}; cleanup pending")
+            if (delay > 0) {
+                try {
+                    schedule(context, next)
+                    log(context, "Cleanup retry scheduled in ${delay / 1000}s (non-wakeup)")
+                } catch (alarmError: Exception) {
+                    log(context, "Cleanup retry alarm unavailable: ${alarmError.message}")
+                }
+            } else {
+                // Three failure-only alarms maximum. Later screen/app/boot
+                // events can retry; no repeating alarm or background loop.
+                runCatching { alarm(context).cancel(expiryIntent(context)) }
+                log(context, "Automatic retry budget exhausted; awaiting existing events or manual OFF")
+            }
             false
         }
     }
 
-    fun expire(context: Context) {
+    // Called on the existing screen-on path and app resume, or duplicate 4.
+    // Never clears an unexpired, normally active sleep rule.
+    fun retryPending(context: Context, reason: String, forceCleanup: Boolean = false) {
         val until = deadline(context)
-        // A canceled alarm's queued delivery must not release a newer session.
-        if (until != 0L && SystemClock.elapsedRealtime() >= until) {
-            release(context, "maximum duration elapsed")
+        if (until == 0L) return
+        val now = SystemClock.elapsedRealtime()
+        if (isCleanupPending(context)) {
+            if (forceCleanup || now >= prefs(context).getLong(KEY_RETRY_AT, 0L)) {
+                release(context, reason)
+            }
+        } else if (now >= until) {
+            release(context, "maximum duration elapsed ($reason)")
         }
+    }
+
+    fun expire(context: Context) {
+        // A canceled alarm's queued delivery must not release a newer session.
+        retryPending(context, "expiry/retry alarm")
     }
 }

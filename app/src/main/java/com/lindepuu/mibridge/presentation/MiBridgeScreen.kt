@@ -60,6 +60,7 @@ fun MiBridgeScreen(statusVersion: Long) {
     var autoEnabled by remember { mutableStateOf(BridgeManager.isAutoDndEnabled(context)) }
     var autoError by remember { mutableStateOf<String?>(null) }
     var autoOwned by remember { mutableStateOf(AutoSleepDnd.hasPendingOwnership(context)) }
+    var cleanupPending by remember { mutableStateOf(AutoSleepDnd.isCleanupPending(context)) }
 
     LaunchedEffect(statusVersion) {
         snapshot = BridgeManager.getSnapshot(context)
@@ -67,6 +68,7 @@ fun MiBridgeScreen(statusVersion: Long) {
         sleepStatus = SleepMonitor.getStatus()
         autoEnabled = BridgeManager.isAutoDndEnabled(context)
         autoOwned = AutoSleepDnd.hasPendingOwnership(context)
+        cleanupPending = AutoSleepDnd.isCleanupPending(context)
     }
 
     MiBridgeTheme {
@@ -194,8 +196,8 @@ fun MiBridgeScreen(statusVersion: Long) {
                     )
                     if (autoOwned) {
                         Text(
-                            if (autoEnabled) "App DND ownership pending release"
-                            else "App DND cleanup pending; use Test DND OFF",
+                            if (cleanupPending || !autoEnabled) "App DND cleanup pending; disable automation and use Test DND OFF if needed"
+                            else "App DND ON requested",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.tertiary
                         )

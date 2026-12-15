@@ -89,3 +89,18 @@ Standalone filter regression test (JDK only, from repository root):
     java -cp build/fsm-test com.lindepuu.mibridge.sleep.SleepStateFilterTest
 
 This test does not execute Android Binder, AlarmManager or Zen APIs.
+
+## Alpha.3 failure and battery validation
+
+- Failed app-rule OFF remains marked as cleanup pending. One duplicate wake can retry immediately; failure-only non-wakeup alarms use 1/5/30-minute backoff. After the budget, existing screen/app/boot events or manual cleanup can retry. A revoked permission or force-stop can still block cleanup.
+- An initial 5 or a pre-acknowledgment callback is still ignored. A duplicate 5 retries only a known pre-request failure once; never after a submitted ON, a timeout or manual override.
+- The subscription watchdog marks an IPC stall after 30 seconds of awake time; it does not cancel a synchronous Binder call. No more subscription operations are queued while the worker is blocked.
+- The complication bridge keeps both destinations and existing screen-wake refresh cadence, coalescing only batches dispatched within 5 seconds.
+
+Run the pure Java tests (from repository root):
+
+    javac -d build/fsm-test app/src/main/java/com/lindepuu/mibridge/sleep/SleepStateFilter.java app/src/main/java/com/lindepuu/mibridge/sleep/DndRetryPolicy.java tests/SleepStateFilterTest.java tests/DndRetryPolicyTest.java
+    java -cp build/fsm-test com.lindepuu.mibridge.sleep.SleepStateFilterTest
+    java -cp build/fsm-test com.lindepuu.mibridge.sleep.DndRetryPolicyTest
+
+For battery comparison, unplug the charger, record time/level and full batterystats without resetting them. Repeat matched unplugged intervals with both modules enabled, complication-only, and both disabled. Compare percentage-point loss per hour, UID CPU/wakelock data, and system/Xiaomi process attribution. Do not equate app UID estimates with total incremental drain. Charging, screen usage, wireless debugging and health settings must be comparable. Charge counter may be unavailable on this firmware.

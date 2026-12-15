@@ -182,6 +182,14 @@ Automation is independently opt-in (default off) and requires Android 15+ notifi
 
 This is application-side mitigation, not a firmware repair. A first actual transition lost during subscribe, a false 4/5, or a reconnect while asleep can leave DND off; this is intentional fail-open behavior rather than asserting stale sleep. A duplicate 5 does not override a user deactivation. Safe end-to-end behavior, platform rule application, power usage and repeatability still require watch testing.
 
-## 9. Evidence and limits
+## 9. Alpha.3 reliability and power review
+
+Static review identified an OFF failure followed by an ignored duplicate wake, stalled synchronous Binder operations, and overlapping complication rebind/refresh work. The app now tracks failed cleanup separately, permits a single immediate duplicate-wake OFF retry, schedules at most three failure-only non-wakeup retries, and offers cleanup on existing screen/app events. The ownership marker is restored if a preferences removal commit fails. ON is retried only for a known failure before submitting the platform request. A submitted ON is not reasserted from duplicates.
+
+A subscription acknowledgment watchdog and serialized-worker idle gate prevent unbounded IPC queue growth. Binder calls themselves cannot be forcibly timed out; a genuinely stuck worker may require process restart. The complication bridge now uses per-attempt connection identity, coalesces delayed rebinds and refresh batches within five seconds, but preserves the original 60-second screen-wake throttle and both target packages. The explicit WAKE_LOCK manifest permission is unchanged; permission alone is not acquisition. No new periodic tasks or wakeup alarms were added.
+
+No measured incremental battery result yet. Test charger-disconnected intervals; native services and SysUI may account for indirect consumption. These are application-side changes, not additional firmware discoveries. Android integration tests remain pending.
+
+## 10. Evidence and limits
 
 Private evidence: matching OTA, watch5-mcu-main.zip, resource images, APK/framework/native extracts, and watch5-deep-diagnostics.zip (12 files, nested MCU logs). Published notes retain technical summaries and offsets, not the raw proprietary binaries or private health logs. Prior findings-v2 included original line references, detailed captures and artifact hashes; retained privately. This checkpoint carries forward verified observations and explicitly marked hypotheses; it is not a new binary-level validation pass. The diagnostic application, one overnight delivery of both candidate transition states, and manual DND behavior are demonstrated. Automatic DND, transition repeatability and incremental battery impact remain unverified.

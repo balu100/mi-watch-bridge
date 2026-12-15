@@ -15,6 +15,8 @@ import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -28,7 +30,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -77,11 +78,20 @@ class KeepAliveService : Service() {
 
     private var connection: ServiceConnection? = null
     private var screenReceiverRegistered = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var rebindAtUptime = Long.MAX_VALUE
+    private val rebindTask = Runnable {
+        rebindAtUptime = Long.MAX_VALUE
+        if (!destroyed) bindXiaomi()
+    }
+    private var connectionTimeoutTask: Runnable? = null
 
-    private val conn = object : ServiceConnection {
+    private fun newConnection(): ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-            if (destroyed || !BridgeManager.isBridgeEnabled(this@KeepAliveService)) return
+            if (destroyed || connection !== this || !BridgeManager.isBridgeEnabled(this@KeepAliveService)) return
             Log.i(TAG, "Xiaomi TransmitRXService connected: $name")
+            cancelConnectionTimeout()
+            cancelRebind()
             connected = true
             bindingInFlight = false
             retryCount = 0
@@ -99,25 +109,31 @@ class KeepAliveService : Service() {
             // connection registered and will deliver onServiceConnected again
             // when it comes back, but re-binding proactively with
             // BIND_AUTO_CREATE resurrects the process immediately.
+            if (destroyed || connection !== this) return
             Log.w(TAG, "Xiaomi TransmitRXService disconnected: $name")
-            connected = false
+            dropConnection()
+            retryCount++
             recordState(connected = false, binding = false, error = "Disconnected; rebinding")
-            scheduleRebind(0)
+            scheduleRebind(backoffMs())
         }
 
         override fun onBindingDied(name: ComponentName?) {
+            if (destroyed || connection !== this) return
             Log.w(TAG, "Binding died (provider process killed): $name")
             dropConnection()
+            retryCount++
             recordState(connected = false, binding = false, error = "Binding died; rebinding")
-            scheduleRebind(0)
+            scheduleRebind(backoffMs())
         }
 
         override fun onNullBinding(name: ComponentName?) {
             // TransmitRXService returned null from onBind(). The connection is
             // still registered in ActivityManager (and still pins the provider
             // out of the freezer) as long as we do NOT unbind - so hold it.
-            if (destroyed || !BridgeManager.isBridgeEnabled(this@KeepAliveService)) return
+            if (destroyed || connection !== this || !BridgeManager.isBridgeEnabled(this@KeepAliveService)) return
             Log.i(TAG, "Null binding from $name (connection held in ActivityManager)")
+            cancelConnectionTimeout()
+            cancelRebind()
             connected = true
             bindingInFlight = false
             retryCount = 0
@@ -135,8 +151,11 @@ class KeepAliveService : Service() {
      */
     private val screenOnReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent?) {
-            if (intent?.action != Intent.ACTION_SCREEN_ON) return
-            if (destroyed || !BridgeManager.isBridgeEnabled(this@KeepAliveService)) return
+            if (intent?.action != Intent.ACTION_SCREEN_ON || destroyed) return
+            // Opportunistic recovery on an already-awake screen, independent
+            // of whether the complication bridge is enabled.
+            AutoSleepDnd.retryPending(this@KeepAliveService, "screen on")
+            if (!BridgeManager.isBridgeEnabled(this@KeepAliveService)) return
             if (!connected && !bindingInFlight) {
                 scheduleRebind(0)
                 return
@@ -175,6 +194,7 @@ class KeepAliveService : Service() {
             }
             scheduleRebind(0)
         } else {
+            cancelRebind()
             dropConnection()
             recordState(connected = false, binding = false, error = null)
         }
@@ -191,6 +211,7 @@ class KeepAliveService : Service() {
     override fun onDestroy() {
         Log.w(TAG, "KeepAliveService destroyed - dropping Xiaomi binding")
         destroyed = true
+        cancelRebind()
         sleepMonitor.setEnabled(false)
         AutoSleepDnd.release(this, "service stopped")
         unregisterScreenReceiver()
@@ -257,12 +278,22 @@ class KeepAliveService : Service() {
     // ---------------------------------------------------------------- binding
 
     private fun scheduleRebind(delayMs: Long) {
-        if (destroyed) return
-        serviceScope.launch {
-            if (delayMs > 0) delay(delayMs)
-            if (destroyed) return@launch
-            bindXiaomi()
-        }
+        if (destroyed || connected || bindingInFlight || !BridgeManager.isBridgeEnabled(this)) return
+        val at = SystemClock.uptimeMillis() + delayMs
+        if (rebindAtUptime <= at) return
+        mainHandler.removeCallbacks(rebindTask)
+        rebindAtUptime = at
+        mainHandler.postAtTime(rebindTask, at)
+    }
+
+    private fun cancelRebind() {
+        mainHandler.removeCallbacks(rebindTask)
+        rebindAtUptime = Long.MAX_VALUE
+    }
+
+    private fun cancelConnectionTimeout() {
+        connectionTimeoutTask?.let { mainHandler.removeCallbacks(it) }
+        connectionTimeoutTask = null
     }
 
     private fun bindXiaomi() {
@@ -288,6 +319,7 @@ class KeepAliveService : Service() {
         try {
             dropConnection()   // clear any stale connection object first
             bindingInFlight = true
+            val conn = newConnection()
             connection = conn
             // BIND_IMPORTANT: treat the provider like a foreground-level
             // dependency so the system is even less inclined to freeze it.
@@ -298,8 +330,7 @@ class KeepAliveService : Service() {
             )
             if (!ok) {
                 Log.e(TAG, "bindService returned false (provider missing or not visible)")
-                bindingInFlight = false
-                connection = null
+                dropConnection()
                 retryCount++
                 recordState(connected = false, binding = false, error = "bindService returned false")
                 scheduleRebind(backoffMs())
@@ -309,11 +340,10 @@ class KeepAliveService : Service() {
                 // Safety net: if neither onServiceConnected nor onNullBinding
                 // arrives (system dropped the request), retry instead of
                 // waiting forever.
-                scheduleConnectionTimeout()
+                scheduleConnectionTimeout(conn)
             }
         } catch (t: Throwable) {
-            bindingInFlight = false
-            connection = null
+            dropConnection()
             Log.e(TAG, "bindService threw", t)
             retryCount++
             recordState(connected = false, binding = false, error = "${t.javaClass.simpleName}: ${t.message}")
@@ -330,22 +360,26 @@ class KeepAliveService : Service() {
     /** If neither onServiceConnected nor onNullBinding has arrived ~30s after
      *  a successful bindService(), assume the connection was silently dropped
      *  and retry. */
-    private fun scheduleConnectionTimeout() {
-        serviceScope.launch {
-            delay(30_000)
-            if (destroyed) return@launch
-            if (bindingInFlight && !connected) {
+    private fun scheduleConnectionTimeout(conn: ServiceConnection) {
+        cancelConnectionTimeout()
+        val task = Runnable {
+            if (!destroyed && connection === conn && bindingInFlight && !connected) {
                 Log.w(TAG, "Connection timeout; rebinding")
                 dropConnection()
                 retryCount++
                 recordState(connected = false, binding = false, error = "connection timeout")
-                scheduleRebind(0)
+                scheduleRebind(backoffMs())
             }
         }
+        connectionTimeoutTask = task
+        mainHandler.postDelayed(task, 30_000L)
     }
 
     private fun dropConnection() {
-        connection?.let {
+        cancelConnectionTimeout()
+        val old = connection
+        connection = null
+        old?.let {
             try {
                 unbindService(it)
             } catch (_: IllegalArgumentException) {

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.edit
 import com.lindepuu.mibridge.service.KeepAliveService
@@ -16,6 +17,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Small coordinator: user toggle, status snapshot, and the platform-side
@@ -153,6 +156,10 @@ object BridgeManager {
 
     // ---------------------------------------------------------------- recovery nudge
 
+    private val refreshMutex = Mutex()
+    private var lastRefreshElapsed = -1L
+    private const val REFRESH_COALESCE_MS = 5000L
+
     /**
      * Sends the complication update broadcast directly to SysUI (com.google.wear.services)
      * instead of calling ComplicationDataSourceUpdateRequester.requestUpdateAll(), because
@@ -162,6 +169,12 @@ object BridgeManager {
      */
     suspend fun requestComplicationRefresh(context: Context): Boolean =
         withContext(Dispatchers.IO) {
+            refreshMutex.withLock {
+            if (!isBridgeEnabled(context)) return@withLock false
+            val now = SystemClock.elapsedRealtime()
+            if (lastRefreshElapsed >= 0 && now - lastRefreshElapsed < REFRESH_COALESCE_MS) {
+                return@withLock true // recent batch already dispatched, not delivery confirmation
+            }
             val appContext = context.applicationContext
             val dummyPendingIntent = PendingIntent.getActivity(
                 appContext,
@@ -187,8 +200,10 @@ object BridgeManager {
                     Log.d(TAG, "Update broadcast skipped for $source: ${t.message}")
                 }
             }
+            if (anyOk) lastRefreshElapsed = SystemClock.elapsedRealtime()
             Log.i(TAG, "Requested complication refresh across Xiaomi sources (anyOk=$anyOk)")
             anyOk
+            }
         }
 
     private val XIAOMI_COMPLICATION_DATA_SOURCES = listOf(

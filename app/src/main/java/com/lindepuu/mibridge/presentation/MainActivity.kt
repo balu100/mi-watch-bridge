@@ -11,6 +11,11 @@ import com.lindepuu.mibridge.sleep.AutoSleepDnd
 
 class MainActivity : ComponentActivity() {
 
+    override fun onResume() {
+        super.onResume()
+        AutoSleepDnd.retryPending(this, "app resume", forceCleanup = true)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
