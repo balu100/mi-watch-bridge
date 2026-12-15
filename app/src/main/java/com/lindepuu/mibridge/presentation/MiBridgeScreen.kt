@@ -41,6 +41,7 @@ import androidx.wear.compose.material3.SwitchButton
 import androidx.wear.compose.material3.Text
 import com.lindepuu.mibridge.R
 import com.lindepuu.mibridge.sleep.SleepMonitor
+import com.lindepuu.mibridge.sleep.AutoSleepDnd
 import com.lindepuu.mibridge.manager.BridgeManager
 import com.lindepuu.mibridge.presentation.theme.MiBridgeTheme
 import com.lindepuu.mibridge.service.KeepAliveService
@@ -58,12 +59,14 @@ fun MiBridgeScreen(statusVersion: Long) {
     var sleepStatus by remember { mutableStateOf(SleepMonitor.getStatus()) }
     var autoEnabled by remember { mutableStateOf(BridgeManager.isAutoDndEnabled(context)) }
     var autoError by remember { mutableStateOf<String?>(null) }
+    var autoOwned by remember { mutableStateOf(AutoSleepDnd.hasPendingOwnership(context)) }
 
     LaunchedEffect(statusVersion) {
         snapshot = BridgeManager.getSnapshot(context)
         sleepEnabled = BridgeManager.isSleepMonitorEnabled(context)
         sleepStatus = SleepMonitor.getStatus()
         autoEnabled = BridgeManager.isAutoDndEnabled(context)
+        autoOwned = AutoSleepDnd.hasPendingOwnership(context)
     }
 
     MiBridgeTheme {
@@ -189,6 +192,14 @@ fun MiBridgeScreen(statusVersion: Long) {
                         label = { Text(stringResource(R.string.toggle_auto_dnd_title)) },
                         secondaryLabel = { Text(stringResource(R.string.toggle_auto_dnd_desc)) }
                     )
+                    if (autoOwned) {
+                        Text(
+                            if (autoEnabled) "App DND ownership pending release"
+                            else "App DND cleanup pending; use Test DND OFF",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
                     autoError?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error)

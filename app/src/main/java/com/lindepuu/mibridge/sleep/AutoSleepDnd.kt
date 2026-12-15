@@ -21,7 +21,8 @@ object AutoSleepDnd {
     private fun deadline(context: Context) = prefs(context).getLong(KEY_DEADLINE, 0L)
     fun hasPendingOwnership(context: Context): Boolean = deadline(context) != 0L
 
-    private fun alarm(context: Context) = context.getSystemService(AlarmManager::class.java)
+    private fun alarm(context: Context): AlarmManager =
+        requireNotNull(context.getSystemService(AlarmManager::class.java)) { "AlarmManager unavailable" }
     private fun expiryIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
         context, 171, Intent(context, SleepDndExpiryReceiver::class.java),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -53,16 +54,15 @@ object AutoSleepDnd {
             log(context, "ON skipped; previous ownership/cleanup still pending")
             return
         }
-        if (!SleepDndController.hasAccess(context)) {
-            log(context, "ON skipped; notification policy access missing")
-            return
-        }
-
         // Arm a one-shot, inexact NON-wakeup expiry before requesting ON.
         // Persist ownership first so a killed process can clean up on restart.
         // No exact alarm permission, new wake lock, repeating alarm or polling.
         val until = SystemClock.elapsedRealtime() + MAX_DURATION_MS
         try {
+            if (!SleepDndController.hasAccess(context)) {
+                log(context, "ON skipped; notification policy access missing")
+                return
+            }
             alarm(context).set(AlarmManager.ELAPSED_REALTIME, until, expiryIntent(context))
             check(prefs(context).edit().putLong(KEY_DEADLINE, until).commit()) {
                 "Cannot persist DND ownership"
