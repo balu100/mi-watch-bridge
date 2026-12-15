@@ -20,9 +20,11 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import com.lindepuu.mibridge.R
 import com.lindepuu.mibridge.sleep.SleepDndController
+import com.lindepuu.mibridge.sleep.AutoSleepDnd
+import com.lindepuu.mibridge.manager.BridgeManager
 
 @Composable
-fun DndTestControls() {
+fun DndTestControls(automaticEnabled: Boolean) {
     if (Build.VERSION.SDK_INT < 35) return
     val context = LocalContext.current
     var message by remember { mutableStateOf(
@@ -38,7 +40,13 @@ fun DndTestControls() {
 
     fun request(enabled: Boolean) {
         message = try {
-            SleepDndController.setEnabled(context, enabled)
+            check(!BridgeManager.isAutoDndEnabled(context)) { "Disable automatic DND first" }
+            if (AutoSleepDnd.hasPendingOwnership(context)) {
+                check(!enabled) { "Previous automatic DND cleanup pending; test OFF first" }
+                check(AutoSleepDnd.release(context, "manual cleanup")) { "App DND cleanup failed" }
+            } else {
+                SleepDndController.setEnabled(context, enabled)
+            }
             // Android may apply the rule asynchronously. Do not claim success
             // from a synchronous read of the effective filter.
             if (enabled) "DND ON requested" else "App DND OFF requested"
@@ -67,10 +75,10 @@ fun DndTestControls() {
         },
         modifier = Modifier.fillMaxWidth()
     ) { Text(stringResource(R.string.dnd_grant_access)) }
-    Button(onClick = { request(true) }, modifier = Modifier.fillMaxWidth()) {
+    Button(onClick = { request(true) }, enabled = !automaticEnabled, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.dnd_test_on))
     }
-    Button(onClick = { request(false) }, modifier = Modifier.fillMaxWidth()) {
+    Button(onClick = { request(false) }, enabled = !automaticEnabled, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.dnd_test_off))
     }
     Button(

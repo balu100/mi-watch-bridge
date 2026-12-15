@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.0-alpha.2 — 2026-12-15
+
+- First opt-in automatic sleep DND implementation, based on the verified overnight 5/4 delivery.
+- Keep the last accepted 4/5 state; ignore ambiguous 3, initial snapshots, pre-ack reports and duplicate events.
+- Preserve the existing app-specific DND API; keep manual testing separate from automatic control.
+- Release owned DND on wake, disable, disconnect and startup recovery; add a best-effort 12-hour one-shot non-wakeup expiry.
+- Add a standalone state-filter regression test.
+- Default automation OFF. Android build and end-to-end watch tests remain pending.
+
 ## 0.1.0-alpha.1 — 2026-12-14
 
 First combined-project preview of **Mi Watch Bridge**.

@@ -10,6 +10,7 @@ import android.os.Build
 import android.util.Log
 import androidx.core.content.edit
 import com.lindepuu.mibridge.service.KeepAliveService
+import com.lindepuu.mibridge.sleep.AutoSleepDnd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,6 +33,7 @@ object BridgeManager {
     const val PREFS_NAME = KeepAliveService.PREFS_NAME
     private const val KEY_ENABLED = "bridge_enabled"
     private const val KEY_SLEEP_MONITOR = "sleep_monitor_enabled"
+    private const val KEY_AUTO_DND = "auto_sleep_dnd_enabled"
 
     private const val ACTION_REQUEST_UPDATE_ALL =
         "android.support.wearable.complications.ACTION_REQUEST_UPDATE_ALL"
@@ -65,12 +67,31 @@ object BridgeManager {
         notifyStatusChanged()
     }
 
-    // Diagnostic monitoring is deliberately opt-in and does not change DND.
+    // Monitoring and DND automation are separate opt-ins.
     fun isSleepMonitorEnabled(context: Context): Boolean =
         getDevicePrefs(context).getBoolean(KEY_SLEEP_MONITOR, false)
 
     fun setSleepMonitorEnabled(context: Context, enabled: Boolean) {
-        getDevicePrefs(context).edit { putBoolean(KEY_SLEEP_MONITOR, enabled) }
+        getDevicePrefs(context).edit {
+            putBoolean(KEY_SLEEP_MONITOR, enabled)
+            if (!enabled) putBoolean(KEY_AUTO_DND, false)
+        }
+        if (!enabled) AutoSleepDnd.release(context, "monitor disabled")
+        syncService(context)
+        notifyStatusChanged()
+    }
+
+    fun isAutoDndEnabled(context: Context): Boolean =
+        getDevicePrefs(context).getBoolean(KEY_AUTO_DND, false)
+
+    fun setAutoDndEnabled(context: Context, enabled: Boolean) {
+        if (enabled == isAutoDndEnabled(context)) return
+        if (enabled) AutoSleepDnd.prepare(context)
+        getDevicePrefs(context).edit {
+            putBoolean(KEY_AUTO_DND, enabled)
+            if (enabled) putBoolean(KEY_SLEEP_MONITOR, true)
+        }
+        if (!enabled) AutoSleepDnd.release(context, "automation disabled")
         syncService(context)
         notifyStatusChanged()
     }

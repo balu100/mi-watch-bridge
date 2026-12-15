@@ -11,10 +11,12 @@
     <string name="notif_running_title">Mi Watch Bridge</string>
     <string name="notif_running_text">Keeping enabled Xiaomi features active</string>
     <string name="toggle_sleep_title">Sleep monitor (experimental)</string>
-    <string name="toggle_sleep_desc">Read-only native sleep diagnostics; DND unchanged</string>
+    <string name="toggle_sleep_desc">Native sleep diagnostics; automation is separate</string>
+    <string name="toggle_auto_dnd_title">Automatic sleep DND (alpha)</string>
+    <string name="toggle_auto_dnd_desc">5 = ON, 4 = OFF. Ignores state 3. Needs DND access.</string>
     <string name="dnd_test_title">DND test (manual)</string>
     <string name="dnd_grant_access">Grant DND access</string>
     <string name="dnd_test_on">Test DND ON</string>
     <string name="dnd_test_off">Test DND OFF</string>
-    <string name="dnd_test_desc">Sleep events do not change DND yet. Turn the test off when finished.</string>
+    <string name="dnd_test_desc">Manual controls require automatic sleep DND to be off. Turn the test off when finished.</string>
 </resources>

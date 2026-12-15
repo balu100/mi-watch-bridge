@@ -21,6 +21,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.edit
 import com.lindepuu.mibridge.R
 import com.lindepuu.mibridge.sleep.SleepMonitor
+import com.lindepuu.mibridge.sleep.AutoSleepDnd
 import com.lindepuu.mibridge.manager.BridgeManager
 import com.lindepuu.mibridge.presentation.MainActivity
 import kotlinx.coroutines.CoroutineScope
@@ -155,6 +156,7 @@ class KeepAliveService : Service() {
         Log.i(TAG, "KeepAliveService created")
         BridgeManager.KeepAliveServiceRunningHolder.running = true
         startAsForeground()
+        AutoSleepDnd.release(this, "service startup recovery")
         registerScreenReceiver()
     }
 
@@ -190,6 +192,7 @@ class KeepAliveService : Service() {
         Log.w(TAG, "KeepAliveService destroyed - dropping Xiaomi binding")
         destroyed = true
         sleepMonitor.setEnabled(false)
+        AutoSleepDnd.release(this, "service stopped")
         unregisterScreenReceiver()
         BridgeManager.KeepAliveServiceRunningHolder.running = false
         dropConnection()

@@ -60,8 +60,13 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keeps Xiaomi complications updating and optionally listens for native sleep events for diagnostic monitoring" />
+                android:value="Keeps Xiaomi complications updating and optionally listens for native sleep events and controls app DND" />
         </service>
+
+        <receiver
+            android:name=".receiver.SleepDndExpiryReceiver"
+            android:directBootAware="true"
+            android:exported="false" />
 
         <receiver
             android:name=".receiver.BootReceiver"

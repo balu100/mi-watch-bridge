@@ -5,7 +5,7 @@ import android.content.Context
 import android.os.Build
 
 /**
- * Manual verification of the same API intended for future sleep automation.
+ * Shared app-associated DND API for manual verification and opt-in automation.
  * On Android 15+ with this app's target SDK, the platform owns the implicit
  * automatic Zen rule. ALL deactivates this app's rule, not other DND rules.
  * No global policy changes; priority mode inherits the existing policy.

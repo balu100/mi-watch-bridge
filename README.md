@@ -4,8 +4,8 @@
 
 Mi Watch Bridge extends [Mi Complication Bridge](https://github.com/lindepuu/wearos-mi-complication-bridge) with native sleep-event diagnostics and Do Not Disturb research. It is not affiliated with Xiaomi.
 
-> **Alpha preview — 0.1.0-alpha.1**
-> The complication bridge is inherited from upstream. Sleep monitoring is experimental and read-only. Automatic sleep-triggered DND is **not enabled**; do not rely on this preview to silence notifications while sleeping.
+> **Alpha preview — 0.1.0-alpha.2**
+> Automatic sleep-triggered DND is implemented as an experimental opt-in (default OFF). State 5/4 delivery and manual DND were tested separately; this combined automation build is not yet validated on-device. Do not rely on it for critical notification behavior.
 
 ## Features and progress
 
@@ -14,7 +14,7 @@ Mi Watch Bridge extends [Mi Complication Bridge](https://github.com/lindepuu/wea
 | WFF complication keep-alive and refresh | Upstream functionality retained; 35 Xiaomi data sources |
 | Native sleep-event monitor | Rootless Binder subscription and local diagnostic log verified |
 | Manual DND controls | Tested on Android 16; independent manual DND preserved in observed test |
-| Automatic sleep-triggered DND | State 5/4 delivered in first overnight test; automation not yet enabled |
+| Automatic sleep-triggered DND | Opt-in state machine implemented; end-to-end testing pending |
 | Wear OS Health Services capability probe | Debug only; ASLEEP not advertised on tested firmware |
 
 The goal is a single low-overhead app with independent, opt-in experimental modules, sharing one foreground service. No root, permanently connected phone, added sleep sensor classifier, or periodic sleep-state polling is required by the current monitor. Actual incremental battery use has not yet been measured.
@@ -39,8 +39,9 @@ On Windows use `gradlew.bat`. The app uses package ID `com.lindepuu.mibridge.sle
 ## Usage
 
 - **Complication bridge:** enable Keep-Alive Bridge, then use a custom WFF face. If previously frozen, tap Unfreeze and reselect the face if needed.
-- **Sleep monitor:** enable the experimental toggle to record native Topic 5 reports. It does not change DND.
-- **Manual DND test:** grant notification policy access, test ON/OFF, and turn the test off afterward. Independent native/manual rules are not intentionally cleared.
+- **Sleep monitor:** enable the experimental toggle to record native Topic 5 reports; diagnostics alone do not change DND.
+- **Automatic sleep DND (alpha):** grant DND access first, then enable the separate switch. It enables monitoring, clears any previous app test rule and waits for a new accepted transition. State 5 requests app DND ON; 4 requests OFF; 3 and duplicates are ignored. Disabling monitoring also disables automation. Disabling automation leaves monitoring enabled.
+- **Manual DND test:** disable automation first, grant notification policy access, test ON/OFF, and turn the test off afterward. Independent native/manual rules are not intentionally cleared.
 - Turn wireless debugging off when no longer needed. Enabled features use the existing direct-boot-aware foreground service.
 
 ## Research and testing
@@ -50,7 +51,7 @@ On Windows use `gradlew.bat`. The app uses package ID `com.lindepuu.mibridge.sle
 - [Original complication bridge technical background](docs/complication-bridge.md) — upstream mechanism and supported data sources.
 - [Changelog](CHANGELOG.md)
 
-Current milestone (2026-12-15): the first overnight diagnostic test delivered both state 5 (confirmed sleep) and state 4 (awake), with no recorded reconnect. State 3 appeared around both transitions and is ambiguous; invalid statistics also accompanied genuine-looking transitions. The next step is opt-in experimental automation using only candidate states 5/4, with safe DND ownership and reconnect handling. Independent timing correlation, repeatability and automatic DND behavior remain unverified.
+Current milestone (2026-12-15): the first overnight diagnostic test delivered both state 5 (confirmed sleep) and state 4 (awake), with no recorded reconnect. State 3 appeared around both transitions and is ambiguous; invalid statistics also accompanied genuine-looking transitions. The timestamps matched the user's reported sleep/wake times. The next step is on-device testing of the opt-in automation now implemented. Initial subscription snapshots and pre-subscribe-success reports are ignored; disconnect, stop and startup recovery request OFF for the app-owned rule. A best-effort, inexact 12-hour non-wakeup alarm guards missed wake events. It may be delayed during suspend/Doze and is not guaranteed after force-stop or permission revocation. Repeatability, automatic DND behavior and battery impact remain unverified.
 
 ## Privacy and support
 

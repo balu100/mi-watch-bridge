@@ -21,7 +21,7 @@ Implement reliable, native sleep-triggered Do Not Disturb on Xiaomi Watch 5 (ble
 | WHS ASLEEP | Not advertised on tested firmware |
 | Direct CPC access | Reflection probe fails before JNI; likely hidden API, not conclusively confirmed |
 
-**Current decision:** Topic 5 is now the primary candidate for experimental automatic DND. The installed build is still read-only; a separate opt-in automation state machine and end-to-end testing are next.
+**Current decision:** Topic 5 is the primary candidate. The earlier installed diagnostic build is read-only. Alpha.2 implements a separate opt-in automation state machine; on-device validation is pending.
 
 ## 2. Device and diagnostic implementation
 
@@ -82,7 +82,7 @@ The sequence below preserves event ordering and payload characteristics without 
 | Sleep-entry burst | 3 → 5 → 3 | All within 87 ms; 3 followed 5 by less than 1 ms |
 | Wake burst | 3 → 4 → 4 | All within 511 ms; repeated 4 carried updated sleep statistics |
 
-The interval between the 5 and first 4 is consistent with a night's sleep. The user-provided application log does not include independent MCU event timestamps; correlation with actual sleep/wake times and repeatability remain to be established.
+The interval between the 5 and first 4 is consistent with a night's sleep. The user confirmed that the observed transition times matched actual sleep/wake times. Independent MCU event timestamps were not captured for this night; repeatability remains to be established.
 
 All transition reports before the final statistics update contain duration 0, evaluation 0 and the same impossible quality score (587801472). The final state-4 report has plausible sleep statistics. This confirms invalid statistics can accompany the otherwise meaningful candidate states; it does not by itself establish the cause (uninitialized native fields, serialization or decoding defect). A rule that rejects reports based on score or requires nonzero duration would miss both candidate transitions.
 
@@ -174,6 +174,14 @@ Bugreport do_mcu_log:1 produced a nested 22411_log.tar.gz in FS/data/miwear_comm
 3. **Alternative input research:** keep Core Service CPC property registration mapping as a fallback if Topic 5 proves unreliable. Do not weaken hidden-API enforcement, SELinux, or firmware trust.
 4. Continue static analysis of candidate sensor report initialization, descriptor/raw bytes and separate ACK construction as useful. No claim of fixed vendor firmware.
 
-## 8. Evidence and limits
+## 8. Alpha.2 implementation
+
+The subscription-scoped state filter stores the last accepted 4/5 rather than the last raw value. Initial callbacks and reports before a successful subscription acknowledgment are ignored for actuation; all raw reports remain logged. Unknown values do not change the stored state, and duplicates do not rearm DND. The standalone JDK regression test covers the overnight 3,3,5,3,3,4,4 trace, invalid values, duplicate events and reconnect snapshots.
+
+Automation is independently opt-in (default off) and requires Android 15+ notification policy access. It reuses the previously tested app-associated implicit Zen rule. Enabling automation clears the app's manual test rule; manual test buttons are disabled while automation is enabled. The app persists an ownership marker before requesting ON and requests OFF only for its own pending automatic rule on wake, disconnect, stop, opt-out or startup recovery. A one-shot, inexact non-wakeup elapsed-time alarm is scheduled for 12 hours as a best-effort missed-wake guard. It does not guarantee delivery during suspension, after force-stop, or after permission revocation. Failed cleanup remains marked and logged. No extra polling, sensors, wake locks or exact-alarm permission are added.
+
+This is application-side mitigation, not a firmware repair. A first actual transition lost during subscribe, a false 4/5, or a reconnect while asleep can leave DND off; this is intentional fail-open behavior rather than asserting stale sleep. A duplicate 5 does not override a user deactivation. Safe end-to-end behavior, platform rule application, power usage and repeatability still require watch testing.
+
+## 9. Evidence and limits
 
 Private evidence: matching OTA, watch5-mcu-main.zip, resource images, APK/framework/native extracts, and watch5-deep-diagnostics.zip (12 files, nested MCU logs). Published notes retain technical summaries and offsets, not the raw proprietary binaries or private health logs. Prior findings-v2 included original line references, detailed captures and artifact hashes; retained privately. This checkpoint carries forward verified observations and explicitly marked hypotheses; it is not a new binary-level validation pass. The diagnostic application, one overnight delivery of both candidate transition states, and manual DND behavior are demonstrated. Automatic DND, transition repeatability and incremental battery impact remain unverified.

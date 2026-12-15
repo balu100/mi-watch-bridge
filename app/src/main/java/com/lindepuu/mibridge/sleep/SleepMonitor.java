@@ -21,9 +21,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Read-only diagnostic subscriber. Owned by the existing foreground service.
+ * Native diagnostic subscriber with opt-in automation. Owned by the existing foreground service.
  * Wire format verified against Watch 5 firmware OS3.0.3.68.WO61WMIXM and the
- * independently signed SleepDND probe. No sensor polling or DND mutations.
+ * independently signed SleepDND probe. No sensor polling; only filtered transitions reach automation.
  * Lifecycle and UI state live on main; synchronous Binder calls are serialized
  * off main, including cleanup across stop/start and service recreation.
  */
@@ -41,6 +41,7 @@ public final class SleepMonitor {
     private final Context context;
     private final Runnable changed;
     private final Handler main = new Handler(Looper.getMainLooper());
+    private final SleepStateFilter filter = new SleepStateFilter();
     private boolean enabled;
     private Attempt attempt;
     private int failures;
@@ -60,8 +61,9 @@ public final class SleepMonitor {
         enabled = value;
         if (enabled) {
             failures = 0;
-            lastReport = "";
-            record("Monitoring started (read-only)", "Connecting");
+            filter.reset();
+            lastReport = "Waiting for live 4/5";
+            record("Monitoring started (raw diagnostics; automation opt-in)", "Connecting");
             connect();
         } else {
             main.removeCallbacksAndMessages(null);
@@ -107,6 +109,9 @@ public final class SleepMonitor {
     private void closeAttempt() {
         Attempt a = attempt;
         attempt = null;
+        filter.reset();
+        lastReport = enabled ? "Waiting for live 4/5" : "";
+        AutoSleepDnd.INSTANCE.release(context, "subscription ended");
         if (a == null) return;
         a.active = false;
         // Queued behind any in-flight subscribe; queued before the next attempt.
@@ -133,6 +138,7 @@ public final class SleepMonitor {
         boolean bound;
         boolean subscribeAttempted; // accessed only on WORKER
         boolean firstReport = true; // accessed only on main
+        boolean subscribed; // accessed only on main; require successful subscribe before actuation
 
         final Binder callback = new Binder() {
             { attachInterface(null, CALLBACK); }
@@ -151,13 +157,18 @@ public final class SleepMonitor {
                             if (!current(Attempt.this)) return;
                             boolean first = firstReport;
                             firstReport = false;
-                            lastReport = "State " + report.state + (first ? " (possibly cached)" : " (raw)");
                             record("Topic 5: sleepState=" + report.state + " "
                                     + (first ? "FIRST_AFTER_SUBSCRIBE (possibly cached)"
                                              : "SUBSEQUENT (freshness unverified)")
                                     + " sleepTime=" + report.time
                                     + " sleepQualityScore=" + report.score
                                     + " evaluation=" + report.evaluation, null);
+                            int accepted = filter.accept(report.state, first || !subscribed);
+                            if (accepted != 0) {
+                                lastReport = accepted == 5 ? "ASLEEP (5)" : "AWAKE (4)";
+                                record("Accepted sleep transition: " + lastReport, null);
+                                AutoSleepDnd.INSTANCE.onState(context, accepted);
+                            }
                         });
                     } catch (RuntimeException e) {
                         main.post(() -> {
@@ -199,6 +210,7 @@ public final class SleepMonitor {
                     main.post(() -> {
                         if (!current(this)) return;
                         failures = 0;
+                        subscribed = true;
                         record("subscribeTopic(5) result=0", "Subscribed");
                     });
                 } catch (Exception e) {
@@ -288,6 +300,12 @@ public final class SleepMonitor {
 
     private void record(String event, String newStatus) {
         if (newStatus != null) status = newStatus;
+        appendEvent(context, event);
+        changed.run();
+    }
+
+    // All callers run on main. Shared bounded log for raw events and DND requests.
+    public static void appendEvent(Context context, String event) {
         Log.i(TAG, event);
         // Keep sleep payload and connection diagnostics in local no-backup storage.
         // Rotate at 16 KiB, retaining at most one previous file. No periodic writes.
@@ -306,6 +324,5 @@ public final class SleepMonitor {
         } catch (IOException | RuntimeException e) {
             Log.w(TAG, "Diagnostic log write failed", e);
         }
-        changed.run();
     }
 }

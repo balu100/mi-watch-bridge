@@ -1,6 +1,7 @@
 package com.lindepuu.mibridge.presentation
 
 import android.text.format.DateUtils
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -55,11 +56,14 @@ fun MiBridgeScreen(statusVersion: Long) {
     var note by remember { mutableStateOf<String?>(null) }
     var sleepEnabled by remember { mutableStateOf(BridgeManager.isSleepMonitorEnabled(context)) }
     var sleepStatus by remember { mutableStateOf(SleepMonitor.getStatus()) }
+    var autoEnabled by remember { mutableStateOf(BridgeManager.isAutoDndEnabled(context)) }
+    var autoError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(statusVersion) {
         snapshot = BridgeManager.getSnapshot(context)
         sleepEnabled = BridgeManager.isSleepMonitorEnabled(context)
         sleepStatus = SleepMonitor.getStatus()
+        autoEnabled = BridgeManager.isAutoDndEnabled(context)
     }
 
     MiBridgeTheme {
@@ -157,6 +161,7 @@ fun MiBridgeScreen(statusVersion: Long) {
                     onCheckedChange = { enabled ->
                         BridgeManager.setSleepMonitorEnabled(context, enabled)
                         sleepEnabled = enabled
+                        autoEnabled = BridgeManager.isAutoDndEnabled(context)
                     },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.toggle_sleep_title)) },
@@ -167,7 +172,29 @@ fun MiBridgeScreen(statusVersion: Long) {
                     }
                 )
 
-                DndTestControls()
+                if (Build.VERSION.SDK_INT >= 35) {
+                    SwitchButton(
+                        checked = autoEnabled,
+                        onCheckedChange = { enabled ->
+                            autoError = try {
+                                BridgeManager.setAutoDndEnabled(context, enabled)
+                                null
+                            } catch (e: Exception) {
+                                e.message ?: "DND setup failed"
+                            }
+                            autoEnabled = BridgeManager.isAutoDndEnabled(context)
+                            sleepEnabled = BridgeManager.isSleepMonitorEnabled(context)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(stringResource(R.string.toggle_auto_dnd_title)) },
+                        secondaryLabel = { Text(stringResource(R.string.toggle_auto_dnd_desc)) }
+                    )
+                    autoError?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                DndTestControls(autoEnabled)
 
                 Spacer(modifier = Modifier.height(12.dp))
             }

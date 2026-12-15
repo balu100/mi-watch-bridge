@@ -1,6 +1,6 @@
 # Mi Watch Bridge — sleep/DND diagnostic integration
 
-Sleep monitoring remains read-only. Separate manual DND test controls allow application-level verification.
+Sleep monitoring remains diagnostic-only unless the separate Automatic sleep DND (alpha) toggle is enabled. Manual DND test controls allow application-level verification with automation disabled.
 The existing foreground service runs if either Complication Bridge or Sleep monitor is enabled.
 Sleep monitoring is opt-in; the existing complication toggle retains its default.
 
@@ -48,14 +48,14 @@ To revoke the test permission after turning the test off:
 
     adb -s <watch-serial> shell cmd notification disallow_dnd com.lindepuu.mibridge.sleepdnd
 
-Neither sleep events nor service startup trigger DND in this build.
+With automation disabled, neither sleep events nor service startup activate DND. Startup may release a previously owned automatic rule.
 
 Rollback: disable the test app's toggles or uninstall only com.lindepuu.mibridge.sleepdnd, then re-enable the upstream bridge.
 Both build variants now retain the separate fork package ID; do not replace the upstream installation. A differently signed APK cannot update an existing installation. Preserve the local keystore and export logs before uninstalling.
 
 ## Expanded diagnostics
 
-Topic 5 records include `sleepTime`, `sleepQualityScore`, and `evaluation` in addition to `sleepState`. Values are raw firmware fields; a subsequent callback is not proof of a new physiological sleep transition. The existing callback registration also observes `DailyRemind: type=... sleeping=...` when delivered, without any extra subscription or configuration change. DailyRemind is a health reminder, not a proven sleep transition stream. Sleep monitoring remains read-only. Compare payloads during awake use and actual sleep/wake transitions.
+Topic 5 records include `sleepTime`, `sleepQualityScore`, and `evaluation` in addition to `sleepState`. Values are raw firmware fields; a subsequent callback is not proof of a new physiological sleep transition. The existing callback registration also observes `DailyRemind: type=... sleeping=...` when delivered, without any extra subscription or configuration change. DailyRemind is a health reminder, not a proven sleep transition stream. Monitoring without the automation toggle remains read-only. Compare payloads during awake use and actual sleep/wake transitions.
 
 ## Independent Wear OS Health Services probe (debug only)
 
@@ -77,4 +77,15 @@ The probe intentionally does not auto-register at boot. Release manifest and run
 
 ## Current milestone
 
-First overnight test (2026-12-15): state 5 and 4 both reached the subscriber, interleaved with ambiguous 3 and duplicate 4. The build remains read-only. Next: independently correlate timestamps and validate opt-in automation, including missing events and reconnects. Check the Xiaomi-side binding with `adb shell dumpsys activity services com.xiaomi.miwear.healthservices`. Compare current and rotated logs after waking. Never use state 3 or statistics validity alone as a transition trigger.
+First overnight test (2026-12-15): state 5 and 4 both reached the subscriber, interleaved with ambiguous 3 and duplicate 4. The transition times matched the user's actual sleep/wake times. Alpha.2 implements opt-in automation; validate it on-device, including missing events and reconnects. Check the Xiaomi-side binding with `adb shell dumpsys activity services com.xiaomi.miwear.healthservices`. Compare current and rotated logs after waking. Never use state 3 or statistics validity alone as a transition trigger.
+
+## Alpha.2 automation test
+
+With native manual/scheduled DND off for isolation, grant notification policy access, then enable **Automatic sleep DND (alpha)**. The monitor is enabled automatically. Verify the initial cached callback does not turn DND on. Leave the watch connected to its native health service, disconnect ADB, and sleep normally. Check the actual vibration and effective Zen mode on waking. Export the log; expect Accepted sleep transition: ASLEEP (5), Auto DND: ON requested, then AWAKE (4) and OFF requested. Interleaved 3 and duplicate 4/5 should not change automation. Test native DND already active as a separate case, and disable automation while its rule is active. No global Zen policy is changed. The 12h non-wakeup expiry is best effort, not a hard deadline; force-stop or denied policy access can prevent cleanup. Turn off the app rule manually if needed. Do not rely on this alpha for critical notifications.
+
+Standalone filter regression test (JDK only, from repository root):
+
+    javac -d build/fsm-test app/src/main/java/com/lindepuu/mibridge/sleep/SleepStateFilter.java tests/SleepStateFilterTest.java
+    java -cp build/fsm-test com.lindepuu.mibridge.sleep.SleepStateFilterTest
+
+This test does not execute Android Binder, AlarmManager or Zen APIs.
