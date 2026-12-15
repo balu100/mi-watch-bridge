@@ -4,7 +4,7 @@
 
 Mi Watch Bridge extends [Mi Complication Bridge](https://github.com/lindepuu/wearos-mi-complication-bridge) with native sleep-event diagnostics and Do Not Disturb research. It is not affiliated with Xiaomi.
 
-> **Alpha preview — 0.1.0-alpha.6**
+> **Alpha preview — 0.1.0-alpha.7**
 > Automatic sleep-triggered DND is implemented as an experimental opt-in (default OFF). State 5/4 delivery and manual DND were tested separately; this combined automation build is not yet validated on-device. Do not rely on it for critical notification behavior.
 
 ## Features and progress
@@ -60,3 +60,7 @@ Sleep reports are kept in bounded, device-local no-backup logs. They may contain
 ## Credits
 
 The original complication bridge was developed by [lindepuu](https://github.com/lindepuu/wearos-mi-complication-bridge). This fork extends that work; existing source attribution is retained.
+
+### Simplified controls (alpha.7)
+
+The main screen has two independent switches: **Complication Bridge** and **Automatic Sleep DND**. Automatic Sleep DND controls both the native monitor and automation. If permission is missing, grant DND access and then explicitly enable the feature. Tap the title seven times in succession to reveal Developer tools (raw monitor-only mode, manual ON/OFF and DND status check). Tap seven times again or use Hide developer tools to hide them. Existing monitor-only opt-ins remain visible with a Stop diagnostics action. The main status reads the app rule when the UI is visible; it does not poll in the background. UNKNOWN or absent/hidden readback is not displayed as confirmed DND active.

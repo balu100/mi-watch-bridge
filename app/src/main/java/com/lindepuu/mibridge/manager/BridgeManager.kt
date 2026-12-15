@@ -72,7 +72,8 @@ object BridgeManager {
         notifyStatusChanged()
     }
 
-    // Monitoring and DND automation are separate opt-ins.
+    // Standalone monitoring is a developer-only diagnostic mode.
+    // The primary automation toggle changes both preferences together.
     fun isSleepMonitorEnabled(context: Context): Boolean =
         getDevicePrefs(context).getBoolean(KEY_SLEEP_MONITOR, false)
 
@@ -90,11 +91,12 @@ object BridgeManager {
         getDevicePrefs(context).getBoolean(KEY_AUTO_DND, false)
 
     fun setAutoDndEnabled(context: Context, enabled: Boolean) {
-        if (enabled == isAutoDndEnabled(context)) return
+        if (enabled == isAutoDndEnabled(context) &&
+            enabled == isSleepMonitorEnabled(context)) return
         if (enabled) AutoSleepDnd.prepare(context)
         getDevicePrefs(context).edit {
             putBoolean(KEY_AUTO_DND, enabled)
-            if (enabled) putBoolean(KEY_SLEEP_MONITOR, true)
+            putBoolean(KEY_SLEEP_MONITOR, enabled)
         }
         if (!enabled) AutoSleepDnd.release(context, "automation disabled")
         syncService(context)

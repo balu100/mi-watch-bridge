@@ -120,3 +120,11 @@ Use Check DND status to compare App rule (ACTIVE/INACTIVE/UNKNOWN) with Global D
 
 - If a previously observed implicit rule is deleted while automatically active, a successful owned-rule listing without that ID (ABSENT_OR_HIDDEN) allows cleanup to finish. A visible rule with UNKNOWN state, a failed query, or absence without prior visibility must retain the marker. This relies on the firmware implementing the public owned-rule listing consistently; verify on device before treating it as definitive.
 - Startup recovery compares the stored BOOT_COUNT to the current count. Different/missing counts immediately attempt OFF; a same-boot pending retry restores its original deadline. A failure records the current boot and keeps the existing bounded retry count. No new periodic work.
+
+## Alpha.7 UI regression checklist
+
+- Fresh install: two primary switches on supported Android; missing DND access shows grant action, enabling without permission opens settings without silently enabling automation. Grant access, return, explicitly enable; both monitor and automation are enabled. Disabling turns both off, leaves complication preference unchanged and releases only the app rule.
+- Complication-only and sleep-only configurations: independent switches; Unfreeze only visible for the enabled bridge. With both off, no foreground service should be required.
+- Seven title taps reveal raw sleep diagnostics and manual DND tests; hide again by title or button. Monitor-only switch is disabled while automation is enabled. Existing diagnostic-only preference stays visible and can be stopped from the main screen.
+- Check permission changes and rule status when returning to the app or while it is visible; no UI readback polling. Recovery pending is visible even with automatic mode off and Retry cleanup is available when access is granted.
+- Verify rotation/activity recreation, permission settings cancellation, and on-device rendering on the round screen. Actual ZenRule readback and notification behavior still require device verification.

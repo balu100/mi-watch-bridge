@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-alpha.7 — 2026-12-15
+
+- Two primary switches: Complication Bridge and Automatic Sleep DND. The latter enables/disables monitoring and automation together; standalone diagnostics remain available in developer tools.
+- Reveal or hide developer tools by tapping the title seven times in succession. Manual DND tests and raw monitor status remain available there.
+- Show DND access settings only when access is missing, and require explicit opt-in after returning from settings. Show app-rule readback status and cleanup recovery separately from global DND; update on existing monitor events, activity resume and visible-only system broadcasts.
+- Keep the complication Unfreeze button only while the bridge is enabled. Preserve existing diagnostic-only opt-ins on update, with a visible stop action.
+- No changes to native detection, rule ownership/retry behavior, or background polling.
+
 ## 0.1.0-alpha.6 — 2026-12-15
 
 - Distinguish an unavailable rule state from a successful owned-rule listing with the implicit ID absent. Accept absence for cleanup only if this ownership session previously observed that rule as ACTIVE or INACTIVE. Retain ownership for unverified absence, unavailable policy access, and query failures. No changes to unrelated rules.

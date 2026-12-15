@@ -1,10 +1,6 @@
 package com.lindepuu.mibridge.presentation
 
-import android.content.Intent
 import android.os.Build
-import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,15 +24,9 @@ fun DndTestControls(automaticEnabled: Boolean) {
     if (Build.VERSION.SDK_INT < 35) return
     val context = LocalContext.current
     var message by remember { mutableStateOf(
-        if (SleepDndController.hasAccess(context)) "DND access granted"
-        else "DND access not granted"
+        if (runCatching { SleepDndController.hasAccess(context) }.getOrDefault(false))
+            "DND access granted" else "DND access not granted"
     ) }
-    val settings = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) {
-        message = if (SleepDndController.hasAccess(context)) "DND access granted"
-        else "DND access not granted"
-    }
 
     fun request(enabled: Boolean) {
         message = try {
@@ -53,6 +43,7 @@ fun DndTestControls(automaticEnabled: Boolean) {
         } catch (e: Exception) {
             e.message ?: "DND request failed"
         }
+        BridgeManager.notifyStatusChanged()
     }
 
     Text(
@@ -65,16 +56,6 @@ fun DndTestControls(automaticEnabled: Boolean) {
         style = MaterialTheme.typography.bodySmall,
         textAlign = TextAlign.Center
     )
-    Button(
-        onClick = {
-            try {
-                settings.launch(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
-            } catch (e: Exception) {
-                message = "DND settings unavailable; grant access via ADB"
-            }
-        },
-        modifier = Modifier.fillMaxWidth()
-    ) { Text(stringResource(R.string.dnd_grant_access)) }
     Button(onClick = { request(true) }, enabled = !automaticEnabled, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.dnd_test_on))
     }

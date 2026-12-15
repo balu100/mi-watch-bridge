@@ -2,6 +2,13 @@ package com.lindepuu.mibridge.presentation
 
 import android.text.format.DateUtils
 import android.os.Build
+import android.os.SystemClock
+import android.content.Intent
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import com.lindepuu.mibridge.sleep.SleepDndController
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -48,7 +55,7 @@ import com.lindepuu.mibridge.service.KeepAliveService
 import kotlinx.coroutines.launch
 
 @Composable
-fun MiBridgeScreen(statusVersion: Long) {
+fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
@@ -62,13 +69,66 @@ fun MiBridgeScreen(statusVersion: Long) {
     var autoOwned by remember { mutableStateOf(AutoSleepDnd.hasPendingOwnership(context)) }
     var cleanupPending by remember { mutableStateOf(AutoSleepDnd.isCleanupPending(context)) }
 
-    LaunchedEffect(statusVersion) {
-        snapshot = BridgeManager.getSnapshot(context)
+    var developerTools by remember { mutableStateOf(false) }
+    var titleTaps by remember { mutableStateOf(0) }
+    var lastTitleTap by remember { mutableStateOf(0L) }
+    var dndAccess by remember { mutableStateOf(false) }
+    var ownRule by remember { mutableStateOf("UNKNOWN") }
+    val supportsDnd = Build.VERSION.SDK_INT >= 35
+
+    fun refreshDndUi() {
         sleepEnabled = BridgeManager.isSleepMonitorEnabled(context)
         sleepStatus = SleepMonitor.getStatus()
         autoEnabled = BridgeManager.isAutoDndEnabled(context)
         autoOwned = AutoSleepDnd.hasPendingOwnership(context)
         cleanupPending = AutoSleepDnd.isCleanupPending(context)
+        dndAccess = supportsDnd && runCatching {
+            SleepDndController.hasAccess(context)
+        }.getOrDefault(false)
+        ownRule = if (dndAccess && (autoEnabled || autoOwned || developerTools)) {
+            SleepDndController.ownRuleState(context)
+        } else "UNKNOWN"
+    }
+
+    val permissionSettings = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        refreshDndUi()
+        autoError = if (dndAccess) null else "DND access is required"
+    }
+
+    fun requestPermission() {
+        try {
+            permissionSettings.launch(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+        } catch (_: RuntimeException) {
+            autoError = "DND settings unavailable; grant access via ADB"
+        }
+    }
+
+    LaunchedEffect(statusVersion, uiActive, developerTools) {
+        if (!uiActive) return@LaunchedEffect
+        snapshot = BridgeManager.getSnapshot(context)
+        refreshDndUi()
+    }
+
+    val sleepSummary = when {
+        cleanupPending || (autoOwned && !autoEnabled) -> "Recovery pending"
+        !autoEnabled && sleepEnabled -> "Diagnostics only"
+        !autoEnabled -> "Disabled"
+        !dndAccess -> "Permission required"
+        !snapshot.serviceRunning -> "Service starting or unavailable"
+        !sleepStatus.startsWith("Subscribed") -> sleepStatus.substringBefore(" • ")
+        sleepStatus.contains("ASLEEP (5)") -> when (ownRule) {
+            "ACTIVE" -> "Asleep · app DND active"
+            "INACTIVE" -> "Asleep · app DND inactive"
+            else -> "Asleep · DND unconfirmed"
+        }
+        sleepStatus.contains("AWAKE (4)") -> when (ownRule) {
+            "ACTIVE" -> "Awake · app DND active"
+            "INACTIVE" -> "Awake"
+            else -> "Awake · DND unconfirmed"
+        }
+        else -> "Monitoring · waiting for live sleep state"
     }
 
     MiBridgeTheme {
@@ -84,64 +144,76 @@ fun MiBridgeScreen(statusVersion: Long) {
             ) {
                 Text(
                     text = stringResource(R.string.header_title),
+                    modifier = Modifier.clickable {
+                        val now = SystemClock.uptimeMillis()
+                        titleTaps = if (now - lastTitleTap > 2000L) 1 else titleTaps + 1
+                        lastTitleTap = now
+                        if (titleTaps >= 7) {
+                            developerTools = !developerTools
+                            titleTaps = 0
+                        }
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     textAlign = TextAlign.Center
                 )
 
-                StatusLine(snapshot = snapshot)
+                if (snapshot.enabled) {
+                    StatusLine(snapshot = snapshot)
 
-                StatusCard(
-                    subtitle = buildSubtitle(snapshot),
-                    note = note ?: snapshot.lastError,
-                    isOk = snapshot.enabled && snapshot.bound,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                    StatusCard(
+                        subtitle = buildSubtitle(snapshot),
+                        note = note ?: snapshot.lastError,
+                        isOk = snapshot.enabled && snapshot.bound,
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
-                Button(
-                    onClick = {
-                        if (!busy) {
-                            coroutineScope.launch {
-                                busy = true
-                                note = "Rebinding + requesting refresh..."
-                                try {
-                                    KeepAliveService.start(context, "manual")
-                                    val refreshed = BridgeManager.requestComplicationRefresh(context)
-                                    note = if (refreshed) {
-                                        "Refresh requested from SysUI"
-                                    } else {
-                                        "Rebind sent (refresh not taken)"
+                    Button(
+                        onClick = {
+                            if (!busy) {
+                                coroutineScope.launch {
+                                    busy = true
+                                    note = "Rebinding + requesting refresh..."
+                                    try {
+                                        KeepAliveService.start(context, "manual")
+                                        val refreshed = BridgeManager.requestComplicationRefresh(context)
+                                        note = if (refreshed) {
+                                            "Refresh requested from SysUI"
+                                        } else {
+                                            "Rebind sent (refresh not taken)"
+                                        }
+                                    } catch (t: Throwable) {
+                                        note = "Failed: ${t.message}"
+                                    } finally {
+                                        snapshot = BridgeManager.getSnapshot(context)
+                                        busy = false
                                     }
-                                } catch (t: Throwable) {
-                                    note = "Failed: ${t.message}"
-                                } finally {
-                                    snapshot = BridgeManager.getSnapshot(context)
-                                    busy = false
                                 }
                             }
-                        }
-                    },
-                    enabled = !busy && snapshot.watchfaceInstalled && snapshot.enabled,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    )
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                        },
+                        enabled = !busy && snapshot.watchfaceInstalled && snapshot.enabled,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
                     ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_refresh),
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.btn_unfreeze_now),
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_refresh),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.btn_unfreeze_now),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
+
                 }
 
                 SwitchButton(
@@ -161,53 +233,93 @@ fun MiBridgeScreen(statusVersion: Long) {
                     }
                 )
 
-                SwitchButton(
-                    checked = sleepEnabled,
-                    onCheckedChange = { enabled ->
-                        BridgeManager.setSleepMonitorEnabled(context, enabled)
-                        sleepEnabled = enabled
-                        autoEnabled = BridgeManager.isAutoDndEnabled(context)
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.toggle_sleep_title)) },
-                    secondaryLabel = {
-                        Text(
-                            text = if (sleepEnabled) sleepStatus else stringResource(R.string.toggle_sleep_desc)
-                        )
-                    }
-                )
-
-                if (Build.VERSION.SDK_INT >= 35) {
+                if (supportsDnd) {
                     SwitchButton(
                         checked = autoEnabled,
                         onCheckedChange = { enabled ->
-                            autoError = try {
-                                BridgeManager.setAutoDndEnabled(context, enabled)
-                                null
-                            } catch (e: Exception) {
-                                e.message ?: "DND setup failed"
+                            if (enabled && !runCatching {
+                                    SleepDndController.hasAccess(context)
+                                }.getOrDefault(false)) {
+                                requestPermission()
+                            } else {
+                                autoError = try {
+                                    BridgeManager.setAutoDndEnabled(context, enabled)
+                                    null
+                                } catch (e: Exception) {
+                                    e.message ?: "DND setup failed"
+                                }
                             }
-                            autoEnabled = BridgeManager.isAutoDndEnabled(context)
-                            sleepEnabled = BridgeManager.isSleepMonitorEnabled(context)
+                            refreshDndUi()
                         },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text(stringResource(R.string.toggle_auto_dnd_title)) },
-                        secondaryLabel = { Text(stringResource(R.string.toggle_auto_dnd_desc)) }
+                        secondaryLabel = { Text(sleepSummary) }
                     )
-                    if (autoOwned) {
+                    if (!dndAccess) {
+                        Button(
+                            onClick = { requestPermission() },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(stringResource(R.string.dnd_grant_access)) }
+                    }
+                    if (cleanupPending || (autoOwned && !autoEnabled)) {
                         Text(
-                            if (cleanupPending || !autoEnabled) "App DND cleanup pending; disable automation and use Test DND OFF if needed"
-                            else "App DND ON requested",
+                            "App DND cleanup is not confirmed",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.tertiary
                         )
+                        Button(
+                            onClick = {
+                                autoError = try {
+                                    if (AutoSleepDnd.release(context, "user cleanup")) null
+                                    else "Cleanup still pending"
+                                } catch (e: Exception) {
+                                    e.message ?: "Cleanup failed"
+                                }
+                                refreshDndUi()
+                            },
+                            enabled = dndAccess,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Retry cleanup") }
                     }
                     autoError?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error)
                     }
+                } else {
+                    Text("Automatic Sleep DND requires Android 15+",
+                        style = MaterialTheme.typography.bodySmall)
                 }
-                DndTestControls(autoEnabled)
+
+                // Preserve existing diagnostic-only opt-ins on upgrade, but
+                // make their background activity visible and easy to stop.
+                if (sleepEnabled && !autoEnabled) {
+                    Text("Sleep diagnostics running (no automation)",
+                        style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = {
+                        BridgeManager.setSleepMonitorEnabled(context, false)
+                        refreshDndUi()
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Stop diagnostics") }
+                }
+
+                if (developerTools) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("Developer tools", style = MaterialTheme.typography.titleSmall)
+                    SwitchButton(
+                        checked = sleepEnabled,
+                        enabled = !autoEnabled,
+                        onCheckedChange = { enabled ->
+                            BridgeManager.setSleepMonitorEnabled(context, enabled)
+                            refreshDndUi()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(stringResource(R.string.toggle_sleep_title)) },
+                        secondaryLabel = { Text(if (sleepEnabled) sleepStatus else
+                            stringResource(R.string.toggle_sleep_desc)) }
+                    )
+                    DndTestControls(autoEnabled)
+                    Button(onClick = { developerTools = false },
+                        modifier = Modifier.fillMaxWidth()) { Text("Hide developer tools") }
+                }
 
                 Spacer(modifier = Modifier.height(12.dp))
             }
