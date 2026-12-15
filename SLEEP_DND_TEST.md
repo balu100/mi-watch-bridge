@@ -1,6 +1,6 @@
 # Mi Watch Bridge — sleep/DND diagnostic integration
 
-Sleep monitoring remains diagnostic-only unless the separate Automatic sleep DND (alpha) toggle is enabled. Manual DND test controls allow application-level verification with automation disabled.
+Automatic Sleep DND enables monitoring and automation together. Standalone diagnostic-only monitoring and manual DND tests are available in Developer tools (tap the title seven times in succession).
 The existing foreground service runs if either Complication Bridge or Sleep monitor is enabled.
 Sleep monitoring is opt-in; the existing complication toggle retains its default.
 
@@ -14,7 +14,7 @@ On Windows, with JDK/Android SDK configured for the existing Gradle project:
 
 Both build variants use application ID `com.lindepuu.mibridge.sleepdnd` to avoid overwriting the upstream signed APK.
 Disable the upstream bridge (using its toggle) before testing the combined app, and stop the standalone probe.
-Grant notifications if desired. Enable **Sleep monitor (experimental)** in the new app. Return to the watch face.
+Grant notifications if desired. For a read-only test, reveal Developer tools and enable **Sleep diagnostics** with automation off. For an automation test, use the primary **Automatic Sleep DND** switch. Return to the watch face.
 
     adb -s <watch-serial> logcat -d -s SleepDND:I
     adb -s <watch-serial> shell dumpsys activity services com.lindepuu.mibridge.sleepdnd
@@ -31,7 +31,7 @@ After collecting real sleep/wake transitions, automated DND behavior can be vali
 
 ## Manual DND test (Android 15+)
 
-Open the app and scroll to **DND test (manual)**. Grant notification policy access, then test ON and OFF.
+Open the app, disable automation, grant notification policy access, tap the title seven times, and scroll to **DND test (manual)**. Test ON and OFF.
 If the watch has no DND access settings activity, the ADB test setup is:
 
     adb -s <watch-serial> shell cmd notification allow_dnd com.lindepuu.mibridge.sleepdnd
@@ -81,7 +81,7 @@ First overnight test (2026-12-15): state 5 and 4 both reached the subscriber, in
 
 ## Alpha.2 automation test
 
-With native manual/scheduled DND off for isolation, grant notification policy access, then enable **Automatic sleep DND (alpha)**. The monitor is enabled automatically. Verify the initial cached callback does not turn DND on. Leave the watch connected to its native health service, disconnect ADB, and sleep normally. Check the actual vibration and effective Zen mode on waking. Export the log; expect Accepted sleep transition: ASLEEP (5), Auto DND: ON requested, then AWAKE (4) and OFF requested. Interleaved 3 and duplicate 4/5 should not change automation. Test native DND already active as a separate case, and disable automation while its rule is active. No global Zen policy is changed. The 12h non-wakeup expiry is best effort, not a hard deadline; force-stop or denied policy access can prevent cleanup. Turn off the app rule manually if needed. Do not rely on this alpha for critical notifications.
+With native manual/scheduled DND off for isolation, grant notification policy access, then enable **Automatic Sleep DND**. The monitor is enabled automatically. Verify the initial cached callback does not turn DND on. Leave the watch connected to its native health service, disconnect ADB, and sleep normally. Check the actual vibration and effective Zen mode on waking. Export the log; expect Accepted sleep transition: ASLEEP (5), Auto DND: ON requested, then AWAKE (4) and OFF requested. Interleaved 3 and duplicate 4/5 should not change automation. Test native DND already active as a separate case, and disable automation while its rule is active. No global Zen policy is changed. The 12h non-wakeup expiry is best effort, not a hard deadline; force-stop or denied policy access can prevent cleanup. Turn off the app rule manually if needed. Do not rely on this alpha for critical notifications.
 
 Standalone filter regression test (JDK only, from repository root):
 

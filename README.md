@@ -38,10 +38,9 @@ On Windows use `gradlew.bat`. The app uses package ID `com.lindepuu.mibridge.sle
 
 ## Usage
 
-- **Complication bridge:** enable Keep-Alive Bridge, then use a custom WFF face. If previously frozen, tap Unfreeze and reselect the face if needed.
-- **Sleep monitor:** enable the experimental toggle to record native Topic 5 reports; diagnostics alone do not change DND.
-- **Automatic sleep DND (alpha):** grant DND access first, then enable the separate switch. It enables monitoring, clears any previous app test rule and waits for a new accepted transition. State 5 requests app DND ON; 4 requests OFF; 3 and duplicates are ignored. Disabling monitoring also disables automation. Disabling automation leaves monitoring enabled.
-- **Manual DND test:** disable automation first, grant notification policy access, test ON/OFF, and turn the test off afterward. Independent native/manual rules are not intentionally cleared.
+- **Complication Bridge:** enable the switch, then use a custom WFF face. If previously frozen, tap Unfreeze and reselect the face if needed.
+- **Automatic Sleep DND:** grant DND access first, then enable the switch. It enables monitoring, clears any previous app test rule and waits for a new accepted transition. State 5 requests app DND ON; 4 requests OFF; 3 is ignored and duplicates do not reassert a successful ON. Turning the switch off stops monitoring and requests release of the app-owned DND rule. The complication bridge is independent.
+- **Developer tools:** tap the title seven times in succession to reveal standalone sleep diagnostics, raw status, and manual DND ON/OFF/status tests. Manual tests require automation to be off. Always turn test DND off afterward. Independent native/manual rules are not intentionally cleared.
 - Turn wireless debugging off when no longer needed. Enabled features use the existing direct-boot-aware foreground service.
 
 ## Research and testing

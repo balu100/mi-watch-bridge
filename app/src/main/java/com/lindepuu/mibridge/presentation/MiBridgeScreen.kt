@@ -85,7 +85,7 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
         dndAccess = supportsDnd && runCatching {
             SleepDndController.hasAccess(context)
         }.getOrDefault(false)
-        ownRule = if (dndAccess && (autoEnabled || autoOwned || developerTools)) {
+        ownRule = if (dndAccess) {
             SleepDndController.ownRuleState(context)
         } else "UNKNOWN"
     }
@@ -113,6 +113,7 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
 
     val sleepSummary = when {
         cleanupPending || (autoOwned && !autoEnabled) -> "Recovery pending"
+        !autoEnabled && ownRule == "ACTIVE" -> "App DND active (manual)"
         !autoEnabled && sleepEnabled -> "Diagnostics only"
         !autoEnabled -> "Disabled"
         !dndAccess -> "Permission required"
@@ -129,6 +130,15 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
             else -> "Awake · DND unconfirmed"
         }
         else -> "Monitoring · waiting for live sleep state"
+    }
+
+    val bridgeSummary = when {
+        !snapshot.enabled -> "Disabled"
+        !snapshot.watchfaceInstalled -> "Xiaomi watch-face service unavailable"
+        !snapshot.serviceRunning -> "Service starting or unavailable"
+        snapshot.bindingInFlight -> "Connecting"
+        snapshot.bound -> "Active"
+        else -> "Retrying"
     }
 
     MiBridgeTheme {
@@ -157,65 +167,6 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
                     textAlign = TextAlign.Center
                 )
 
-                if (snapshot.enabled) {
-                    StatusLine(snapshot = snapshot)
-
-                    StatusCard(
-                        subtitle = buildSubtitle(snapshot),
-                        note = note ?: snapshot.lastError,
-                        isOk = snapshot.enabled && snapshot.bound,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Button(
-                        onClick = {
-                            if (!busy) {
-                                coroutineScope.launch {
-                                    busy = true
-                                    note = "Rebinding + requesting refresh..."
-                                    try {
-                                        KeepAliveService.start(context, "manual")
-                                        val refreshed = BridgeManager.requestComplicationRefresh(context)
-                                        note = if (refreshed) {
-                                            "Refresh requested from SysUI"
-                                        } else {
-                                            "Rebind sent (refresh not taken)"
-                                        }
-                                    } catch (t: Throwable) {
-                                        note = "Failed: ${t.message}"
-                                    } finally {
-                                        snapshot = BridgeManager.getSnapshot(context)
-                                        busy = false
-                                    }
-                                }
-                            }
-                        },
-                        enabled = !busy && snapshot.watchfaceInstalled && snapshot.enabled,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        )
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_refresh),
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.btn_unfreeze_now),
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-
-                }
-
                 SwitchButton(
                     checked = snapshot.enabled,
                     onCheckedChange = { enabled ->
@@ -226,7 +177,7 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
                     label = { Text(stringResource(R.string.toggle_bridge_title)) },
                     secondaryLabel = {
                         Text(
-                            text = stringResource(R.string.toggle_bridge_desc),
+                            text = bridgeSummary,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -281,6 +232,19 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("Retry cleanup") }
                     }
+                    // A manual test can outlive the hidden developer menu.
+                    // Give the user a direct OFF action without affecting native DND.
+                    if (!autoEnabled && !autoOwned && ownRule == "ACTIVE") {
+                        Button(onClick = {
+                            autoError = try {
+                                SleepDndController.setEnabled(context, false)
+                                null
+                            } catch (e: Exception) {
+                                e.message ?: "App DND OFF request failed"
+                            }
+                            refreshDndUi()
+                        }, modifier = Modifier.fillMaxWidth()) { Text("Turn off app DND") }
+                    }
                     autoError?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error)
@@ -288,6 +252,61 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
                 } else {
                     Text("Automatic Sleep DND requires Android 15+",
                         style = MaterialTheme.typography.bodySmall)
+                }
+
+                if (snapshot.enabled) {
+                    Button(
+                        onClick = {
+                            if (!busy) {
+                                coroutineScope.launch {
+                                    busy = true
+                                    note = "Rebinding + requesting refresh..."
+                                    try {
+                                        KeepAliveService.start(context, "manual")
+                                        val refreshed = BridgeManager.requestComplicationRefresh(context)
+                                        note = if (refreshed) {
+                                            "Refresh requested from SysUI"
+                                        } else {
+                                            "Rebind sent (refresh not taken)"
+                                        }
+                                    } catch (t: Throwable) {
+                                        note = "Failed: ${t.message}"
+                                    } finally {
+                                        snapshot = BridgeManager.getSnapshot(context)
+                                        busy = false
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !busy && snapshot.watchfaceInstalled && snapshot.enabled,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_refresh),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.btn_unfreeze_now),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+                if (snapshot.enabled) {
+                    (note ?: snapshot.lastError)?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.tertiary)
+                    }
                 }
 
                 // Preserve existing diagnostic-only opt-ins on upgrade, but
@@ -304,6 +323,12 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
                 if (developerTools) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text("Developer tools", style = MaterialTheme.typography.titleSmall)
+                    StatusCard(
+                        subtitle = buildSubtitle(snapshot),
+                        note = snapshot.lastError,
+                        isOk = snapshot.enabled && snapshot.bound,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     SwitchButton(
                         checked = sleepEnabled,
                         enabled = !autoEnabled,
@@ -325,23 +350,6 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
             }
         }
     }
-}
-
-@Composable
-private fun StatusLine(snapshot: BridgeManager.BridgeSnapshot) {
-    val active = snapshot.enabled && snapshot.bound
-    Text(
-        text = when {
-            snapshot.bindingInFlight -> "Connecting..."
-            active -> "Active"
-            snapshot.enabled -> "Retrying..."
-            else -> "Paused"
-        },
-        style = MaterialTheme.typography.labelSmall,
-        color = if (active) MaterialTheme.colorScheme.primary
-        else MaterialTheme.colorScheme.tertiary,
-        textAlign = TextAlign.Center
-    )
 }
 
 @Composable
