@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0 — 2026-12-16
+
+- Shorten the main sleep switch to **Auto Sleep DND** and explain activation during sleep and deactivation on wake, while retaining live status.
+- Clarify the complication switch and capitalize sleep diagnostics and DND access labels.
+- Update documentation for the renamed repository and normal release distribution.
+- No changes to native sleep detection, DND ownership, Binder connections, complication refresh or background scheduling. Package ID remains unchanged.
+- Prior overnight validation: 4/4 ON and 4/4 OFF app-rule readbacks. Battery, longer-term complication stability and full round-screen UI verification remain pending.
+
 ## 0.1.0-alpha.7 — 2026-12-15
 
 **Validation update (2026-12-16):** first overnight automatic DND test passed four sleep/wake cycles with matching app-rule readbacks (4/4 ON, 4/4 OFF). No cleanup failure or reconnect recorded in the overnight trace. Longer-term stability, notification behavior and battery measurement remain open. See [findings](findings.md#11-overnight-automatic-dnd-validation-2026-12-16). Documentation only; no APK or version change.

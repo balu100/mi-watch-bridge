@@ -2,16 +2,16 @@
 
 Automatically enable **Do Not Disturb (DND) when you fall asleep and turn it off when you wake up**, using Xiaomi Watch 5's native sleep detection. Mi Watch Bridge also helps keep Xiaomi health and weather complications updating on custom Wear OS watch faces.
 
-![Version](https://img.shields.io/badge/version-0.1.0--alpha.7-orange)
+![Source version](https://img.shields.io/badge/source-0.1.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Wear%20OS-blue)
 ![Root](https://img.shields.io/badge/root-not%20required-brightgreen)
 
-[![Download APK](https://img.shields.io/badge/Download-APK-brightgreen?style=for-the-badge)](https://github.com/balu100/mi-watch-bridge/releases/download/v0.1.0-alpha.7/Mi-Watch-Bridge-v0.1.0-alpha.7.apk)
+[![Download APK](https://img.shields.io/badge/Download-APK-brightgreen?style=for-the-badge)](https://github.com/balu100/xiaomi-watch-5-sleep-dnd/releases)
 
 [Releases](../../releases) · [Installation guide](docs/installation.md) · [Research findings](findings.md) · [Report an issue](../../issues)
 
 > [!NOTE]
-> **First overnight automation test passed (December 16, 2026):** four sleep/wake cycles, with all four ON and all four OFF requests confirmed by app-rule readback. This is still an experimental alpha; long-term reliability and battery impact remain under evaluation.
+> **First overnight automation test passed (December 16, 2026):** four sleep/wake cycles, with all four ON and all four OFF requests confirmed by app-rule readback. Long-term reliability and battery impact remain under evaluation.
 
 ## Features
 
@@ -37,12 +37,12 @@ Automatic DND requires Android 15 (API 35) or newer and notification policy acce
 
 ## Installation
 
-1. [Download the alpha.7 APK](https://github.com/balu100/mi-watch-bridge/releases/download/v0.1.0-alpha.7/Mi-Watch-Bridge-v0.1.0-alpha.7.apk).
+1. [Download the APK from Releases](https://github.com/balu100/xiaomi-watch-5-sleep-dnd/releases).
 2. Enable developer options and wireless debugging on your watch, then pair and connect with ADB.
 3. Install the APK:
 
 ```bash
-adb -s <watch-serial> install -r Mi-Watch-Bridge-v0.1.0-alpha.7.apk
+adb -s <watch-serial> install -r <downloaded-apk>
 ```
 
 See the [installation guide](docs/installation.md) for pairing, permissions, signing, checksum verification and building from source.
@@ -54,7 +54,7 @@ If you already use the original Mi Complication Bridge, disable its bridge befor
 ### Automatic Sleep DND
 
 1. Open Mi Watch Bridge and grant DND access.
-2. Enable **Automatic Sleep DND**.
+2. Enable **Auto Sleep DND**.
 3. Use your watch normally. The app waits for a new native sleep event.
 
 Turning the feature off stops sleep monitoring and requests deactivation of the app's own DND rule. If you only need automatic DND, leave Complication Bridge disabled.
@@ -95,9 +95,9 @@ Tap the app title seven times to reveal Developer tools, including standalone sl
 | Automatic Sleep DND | 4/4 ON and 4/4 OFF app-rule readbacks in one natural overnight automation test |
 | Complication Bridge | Observed working; intermittent refresh issue remains under investigation |
 | Battery impact | Not yet measured |
-| Current release | Debug-signed alpha.7 prerelease |
+| Distribution | Debug-signed APKs; see [Releases](../../releases) for published builds |
 
-The overnight callback-to-readback interval was approximately 18–105 ms, not the physiological sleep-detection latency. Effective notification suppression throughout sleep and detector accuracy have not been independently measured. Do not rely on this preview for critical notifications.
+The overnight callback-to-readback interval was approximately 18–105 ms, not the physiological sleep-detection latency. Effective notification suppression throughout sleep and detector accuracy have not been independently measured. Do not rely on this app for critical notifications.
 
 ## Documentation
 

@@ -37,7 +37,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
@@ -177,9 +176,7 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
                     label = { Text(stringResource(R.string.toggle_bridge_title)) },
                     secondaryLabel = {
                         Text(
-                            text = bridgeSummary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            text = stringResource(R.string.toggle_bridge_desc) + "\n" + bridgeSummary
                         )
                     }
                 )
@@ -204,7 +201,9 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
                         },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text(stringResource(R.string.toggle_auto_dnd_title)) },
-                        secondaryLabel = { Text(sleepSummary) }
+                        secondaryLabel = {
+                            Text(stringResource(R.string.toggle_auto_dnd_desc) + "\n" + sleepSummary)
+                        }
                     )
                     if (!dndAccess) {
                         Button(
@@ -250,7 +249,7 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
                             color = MaterialTheme.colorScheme.error)
                     }
                 } else {
-                    Text("Automatic Sleep DND requires Android 15+",
+                    Text("Auto Sleep DND requires Android 15+",
                         style = MaterialTheme.typography.bodySmall)
                 }
 

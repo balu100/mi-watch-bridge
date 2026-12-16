@@ -2,7 +2,7 @@
 
 ## Download and install
 
-Download [Mi Watch Bridge v0.1.0-alpha.7 APK](https://github.com/balu100/mi-watch-bridge/releases/download/v0.1.0-alpha.7/Mi-Watch-Bridge-v0.1.0-alpha.7.apk) or visit [Releases](../../../releases). This is a debug-signed alpha prerelease, not a production release.
+Download the desired APK from [Releases](https://github.com/balu100/xiaomi-watch-5-sleep-dnd/releases). Published APKs use debug signing; a regular GitHub release does not imply production signing or exhaustive device validation.
 
 Enable developer options and wireless debugging on the watch. Install Android SDK Platform-Tools on your computer. Use the pairing address and code displayed by the watch for pairing, and the wireless debugging address for connecting (these ports may differ):
 
@@ -10,14 +10,14 @@ Enable developer options and wireless debugging on the watch. Install Android SD
 adb pair <pairing-ip:port>
 adb connect <debugging-ip:port>
 adb devices -l
-adb -s <watch-serial> install -r Mi-Watch-Bridge-v0.1.0-alpha.7.apk
+adb -s <watch-serial> install -r <downloaded-apk>
 ```
 
 Replace the placeholders with the actual addresses and serial shown on your devices. Run the install command from the directory containing the APK.
 
 ### Verify the release asset
 
-Published alpha.7 APK SHA-256:
+Compare the downloaded file's SHA-256 with the digest shown for the corresponding GitHub release asset. For reference, the previously published alpha.7 APK SHA-256 was:
 
 ```text
 7c55469fb031c0e951a087ed6d0e91fff087e4953f76eef15d3c6531e195fc5c
@@ -26,18 +26,18 @@ Published alpha.7 APK SHA-256:
 Linux:
 
 ```bash
-sha256sum Mi-Watch-Bridge-v0.1.0-alpha.7.apk
+sha256sum <downloaded-apk>
 ```
 
 Windows PowerShell:
 
 ```powershell
-Get-FileHash .\Mi-Watch-Bridge-v0.1.0-alpha.7.apk -Algorithm SHA256
+Get-FileHash ".\<downloaded-apk>" -Algorithm SHA256
 ```
 
 ## DND access
 
-Open the app and use **Grant DND access** if permission is missing. Return and explicitly enable **Automatic Sleep DND**. If the watch does not expose the DND settings screen:
+Open the app and use **Grant DND Access** if permission is missing. Return and explicitly enable **Auto Sleep DND**. If the watch does not expose the DND settings screen:
 
 ```bash
 adb -s <watch-serial> shell cmd notification allow_dnd com.lindepuu.mibridge.sleepdnd
@@ -50,8 +50,8 @@ If **Recovery pending** appears, restore access if necessary and use **Retry cle
 You need Git, Android SDK 37, a JDK compatible with the project's Gradle wrapper, and ADB platform tools.
 
 ```bash
-git clone https://github.com/balu100/mi-watch-bridge.git
-cd mi-watch-bridge
+git clone https://github.com/balu100/xiaomi-watch-5-sleep-dnd.git
+cd xiaomi-watch-5-sleep-dnd
 ./gradlew :app:assembleDebug
 ```
 
