@@ -1,8 +1,10 @@
-# Mi Watch Bridge
+# Mi Watch Bridge — Xiaomi Watch 5 Automatic Sleep DND
 
-**Keep your Xiaomi Watch 5 complications updating and automatically enable Do Not Disturb when you fall asleep.**
+**Automatically turn on Do Not Disturb (DND) when you fall asleep and turn it off when you wake up on Xiaomi Watch 5.**
 
-A standalone Wear OS companion app for Xiaomi Watch 5, extending [Mi Complication Bridge](https://github.com/lindepuu/wearos-mi-complication-bridge) with native sleep integration.
+Mi Watch Bridge is a rootless, standalone Wear OS app for Xiaomi Watch 5 (blenny) that provides **sleep detection-based DND automation**, without a fixed bedtime schedule, a continuously connected phone or periodic sleep polling. It uses Xiaomi's native sleep detector and Android's app-associated DND rule. It also extends [Mi Complication Bridge](https://github.com/lindepuu/wearos-mi-complication-bridge) to keep health and weather complications updating on custom Watch Face Format (WFF) watch faces.
+
+Looking for automatic sleep mode or Bedtime Mode on Xiaomi Watch 5? If your goal is to silence notifications automatically based on detected sleep rather than manually enabling DND or using a schedule, the Automatic Sleep DND feature is intended for that use case. It controls notification interruptions; it does not replace Xiaomi's native sleep mode or toggle the entire system Bedtime Mode.
 
 ![Version](https://img.shields.io/badge/version-0.1.0--alpha.7-orange)
 ![Platform](https://img.shields.io/badge/platform-Wear%20OS-blue)
@@ -87,7 +89,7 @@ Replace `<watch-serial>` with the connected watch's actual serial or IP address 
 
 **Updating:** APK updates must use the same signing key as the installed app. A locally built debug APK may be signed differently from the published APK. Do not uninstall just to resolve a signature mismatch without first disabling automation and exporting any diagnostic logs you want to keep.
 
-## Getting started
+## How to automatically enable DND when sleeping on Xiaomi Watch 5
 
 The main screen has two independent switches.
 
@@ -117,6 +119,32 @@ If the app displays **Recovery pending**, restore DND access if necessary and us
 The bridge is enabled by default; automatic sleep DND is opt-in. If you only need sleep automation, turn off Complication Bridge. When both features are disabled, the shared foreground service is no longer needed for normal monitoring.
 
 After setup, you can turn off wireless debugging. ADB is not required for normal operation.
+
+## Frequently asked questions
+
+### Can Xiaomi Watch 5 automatically turn on Do Not Disturb when I fall asleep?
+
+Mi Watch Bridge provides this functionality as an experimental third-party app. Install the [alpha APK](https://github.com/balu100/mi-watch-bridge/releases/download/v0.1.0-alpha.7/Mi-Watch-Bridge-v0.1.0-alpha.7.apk), grant DND access, and enable Automatic Sleep DND. Four complete automatic sleep/wake cycles were verified through app-rule readback in an overnight test on firmware OS3.0.3.70.WO61WMIXM. This is evidence for the app's functionality, not a claim about whether all stock Xiaomi firmware versions offer a similar feature.
+
+### Does automatic sleep DND need a schedule, root, Tasker, a phone app or a permanent ADB connection?
+
+No. It runs on the watch and listens to the native Xiaomi sleep events. ADB is needed for sideloading and may be needed for initial permission setup, but not for normal automation. No external automation app is required.
+
+### Does it turn DND off automatically when I wake up?
+
+Yes, on receipt of an accepted native wake event it requests OFF for its own Android DND rule. It does not intentionally disable separate manual or scheduled DND rules. Missed events, revoked permissions and unconfirmed cleanup are handled on a best-effort basis, as described below.
+
+### Does this enable full Wear OS Bedtime Mode or fix Xiaomi's native sleep mode?
+
+No. This is sleep-triggered Do Not Disturb automation, not a replacement for full Bedtime Mode. It does not change always-on display, wrist gestures, display brightness or the native sleep classifier.
+
+### Does it work on Xiaomi Watch 2, Watch 2 Pro, Redmi Watch or other Wear OS watches?
+
+Those models have not been validated. The supported test target is Xiaomi Watch 5 (blenny), running Android 16 on global firmware OS3.0.3.70.WO61WMIXM. The DND API requires Android 15+, but that alone does not establish hardware or firmware compatibility.
+
+### Can it also fix Xiaomi Watch 5 steps, heart rate or weather complications not updating on a custom watch face?
+
+The separate Complication Bridge feature retains the original keep-alive and refresh mechanism for 35 Xiaomi data sources. It can be enabled independently of sleep DND. An intermittent refresh issue has been observed; long-term stability is still under test.
 
 ## How it works
 
