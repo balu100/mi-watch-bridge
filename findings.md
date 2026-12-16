@@ -1,6 +1,6 @@
 # Xiaomi Watch 5 — native integration findings
 
-**Public research checkpoint | 2026-12-15 | First overnight callback validation**
+**Public research checkpoint | 2026-12-16 | First end-to-end overnight automatic DND validation**
 
 This is a consolidated, public-safe revision of the investigation notes (including findings-v2). Exact private health statistics, personal sleep timestamps, host paths and raw diagnostic archives are omitted. Firmware offsets and technical observations are retained. The notes distinguish runtime evidence, static reconstruction and hypotheses; no firmware fix has been deployed.
 
@@ -14,14 +14,15 @@ Implement reliable, native sleep-triggered Do Not Disturb on Xiaomi Watch 5 (ble
 | Native physiological detector | Genuine onset and wake transitions observed in MCU offline logs |
 | Automatic screen sleep behavior | Wrist tilt suppressed during sleep and restored on wake |
 | Xiaomi Binder interface | Binding, subscribe result 0, and callback delivery verified |
-| Live Topic 5 onset/wake delivery | State 5 and 4 received during one natural overnight test; independent timing correlation and repeatability pending |
+| Live Topic 5 onset/wake delivery | States 5 and 4 received across two natural overnight captures; precise physiological timing remains unverified |
+| Automatic sleep DND | Four complete cycles on 2026-12-16; all eight app-rule readbacks matched the requested state |
 | Daytime state 3 | Associated with historical-statistics refresh; exact raw state unknown |
 | CPC config ACK | Expected type 20, received type 8; mismatch and retry verified |
 | Native automatic system sleep mode | Implementation identified; enabled behavior / Android DND integration unverified |
 | WHS ASLEEP | Not advertised on tested firmware |
 | Direct CPC access | Reflection probe fails before JNI; likely hidden API, not conclusively confirmed |
 
-**Current decision:** Topic 5 is the primary candidate. The earlier installed diagnostic build is read-only. Alpha.2 implements a separate opt-in automation state machine; on-device validation is pending.
+**Current decision:** Topic 5 is the validated input for the observed automatic DND cycles. Retain the existing filter and event-driven design; prioritize repeatability, battery measurement and complication bridge stability rather than adding new input mechanisms.
 
 ## 2. Device and diagnostic implementation
 
@@ -33,7 +34,7 @@ Package `com.lindepuu.mibridge.sleepdnd`. Diagnostic baseline commit `d3dd7abf18
 adb shell run-as com.lindepuu.mibridge.sleepdnd cat /data/user_de/0/com.lindepuu.mibridge.sleepdnd/no_backup/sleep-events.log
 ```
 
-Before the first overnight test, all received sleep reports were state 3. The overnight test changed that conclusion (see section 4). No DailyRemind event was observed. Initial reports may be cached, and subsequent reports are not proof of freshness. Manual test DND uses the modern app-associated Zen rule; do not clear a user's unrelated rule.
+Before the first overnight test, all received sleep reports were state 3. The overnight test changed that conclusion (see section 4). No DailyRemind event was observed in the initial capture; later logs include type 1, sleeping=false events, which are not used as sleep transitions. Initial reports may be cached, and subsequent reports are not proof of freshness. Manual test DND uses the modern app-associated Zen rule; do not clear a user's unrelated rule.
 
 ## 3. Android protocol
 
@@ -169,10 +170,11 @@ Bugreport do_mcu_log:1 produced a nested 22411_log.tar.gz in FS/data/miwear_comm
 
 ## 7. Next milestones
 
-1. **First overnight test:** complete for candidate state delivery (5 and 4 observed). Correlate with actual/native sleep times and repeat across nights.
-2. **Experimental automation:** prototype an opt-in state machine ignoring ambiguous 3 and initial/reconnect snapshots, preserving separate DND ownership. Test duplicates, missing wake, restart, manual override and power cost before enabling by default.
-3. **Alternative input research:** keep Core Service CPC property registration mapping as a fallback if Topic 5 proves unreliable. Do not weaken hidden-API enforcement, SELinux, or firmware trust.
-4. Continue static analysis of candidate sensor report initialization, descriptor/raw bytes and separate ACK construction as useful. No claim of fixed vendor firmware.
+1. **Overnight callback validation:** complete for two observed nights. Continue checking physiological timing and repeatability.
+2. **Experimental automation:** first natural overnight automation test complete (four successful cycles). Keep opt-in; validate failure paths, manual override, effective notification behavior and longer-term reliability.
+3. **Power and bridge regression:** measure matched unplugged intervals and investigate any recurrence of intermittent complication refresh failure.
+4. **Alternative input research:** keep Core Service CPC property registration mapping as a fallback if Topic 5 proves unreliable. Do not weaken hidden-API enforcement, SELinux, or firmware trust.
+5. Continue static analysis of candidate sensor report initialization, descriptor/raw bytes and separate ACK construction as useful. No claim of fixed vendor firmware.
 
 ## 8. Alpha.2 implementation
 
@@ -180,7 +182,7 @@ The subscription-scoped state filter stores the last accepted 4/5 rather than th
 
 Automation is independently opt-in (default off) and requires Android 15+ notification policy access. It reuses the previously tested app-associated implicit Zen rule. Enabling automation clears the app's manual test rule; manual test buttons are disabled while automation is enabled. The app persists an ownership marker before requesting ON and requests OFF only for its own pending automatic rule on wake, disconnect, stop, opt-out or startup recovery. A one-shot, inexact non-wakeup elapsed-time alarm is scheduled for 12 hours as a best-effort missed-wake guard. It does not guarantee delivery during suspension, after force-stop, or after permission revocation. Failed cleanup remains marked and logged. No extra polling, sensors, wake locks or exact-alarm permission are added.
 
-This is application-side mitigation, not a firmware repair. A first actual transition lost during subscribe, a false 4/5, or a reconnect while asleep can leave DND off; this is intentional fail-open behavior rather than asserting stale sleep. A duplicate 5 does not override a user deactivation. Safe end-to-end behavior, platform rule application, power usage and repeatability still require watch testing.
+This is application-side mitigation, not a firmware repair. A first actual transition lost during subscribe, a false 4/5, or a reconnect while asleep can leave DND off; this is intentional fail-open behavior rather than asserting stale sleep. A duplicate 5 does not override a user deactivation. At the alpha.2 checkpoint, end-to-end behavior and platform rule application still required watch testing. The later overnight validation is recorded in section 11.
 
 ## 9. Alpha.3 reliability and power review
 
@@ -188,8 +190,55 @@ Static review identified an OFF failure followed by an ignored duplicate wake, s
 
 A subscription acknowledgment watchdog and serialized-worker idle gate prevent unbounded IPC queue growth. Binder calls themselves cannot be forcibly timed out; a genuinely stuck worker may require process restart. The complication bridge now uses per-attempt connection identity, coalesces delayed rebinds and refresh batches within five seconds for the same binding generation, but preserves the original 60-second screen-wake throttle and both target packages. The explicit WAKE_LOCK manifest permission is unchanged; permission alone is not acquisition. No new periodic tasks or wakeup alarms were added.
 
-No measured incremental battery result yet. Test charger-disconnected intervals; native services and SysUI may account for indirect consumption. These are application-side changes, not additional firmware discoveries. Android integration tests remain pending.
+No measured incremental battery result yet. Test charger-disconnected intervals; native services and SysUI may account for indirect consumption. These are application-side changes, not additional firmware discoveries. The later successful overnight integration trace is recorded in section 11; failure-path integration testing remains pending.
 
 ## 10. Evidence and limits
 
-Private evidence: matching OTA, watch5-mcu-main.zip, resource images, APK/framework/native extracts, and watch5-deep-diagnostics.zip (12 files, nested MCU logs). Published notes retain technical summaries and offsets, not the raw proprietary binaries or private health logs. Prior findings-v2 included original line references, detailed captures and artifact hashes; retained privately. This checkpoint carries forward verified observations and explicitly marked hypotheses; it is not a new binary-level validation pass. The diagnostic application, one overnight delivery of both candidate transition states, and manual DND behavior are demonstrated. Automatic DND, transition repeatability and incremental battery impact remain unverified.
+Private evidence: matching OTA, watch5-mcu-main.zip, resource images, APK/framework/native extracts, and watch5-deep-diagnostics.zip (12 files, nested MCU logs). Published notes retain technical summaries and offsets, not the raw proprietary binaries or private health logs. Prior findings-v2 included original line references, detailed captures and artifact hashes; retained privately. This checkpoint carries forward verified observations and explicitly marked hypotheses; it is not a new binary-level validation pass. The diagnostic application, repeated overnight delivery of the candidate transition states, manual DND behavior, and four successful automatic DND cycles are demonstrated. Longer-term reliability, detector accuracy, effective notification suppression throughout sleep and incremental battery impact remain unverified.
+
+## 11. Overnight automatic DND validation (2026-12-16)
+
+**Major result:** the first natural overnight automation test completed four full sleep/wake cycles using the existing native Topic 5 subscription and the app-associated implicit Zen rule, without reported cleanup failures. This establishes on-device operation of the callback-to-app-rule chain on the tested watch, not merely separate verification of its components.
+
+### Observed results
+
+| Observation | Result |
+| --- | --- |
+| Accepted sleep transitions (5) | 4 |
+| ON requests with ACTIVE app-rule readback | 4/4 |
+| Accepted wake transitions (4) | 4 |
+| OFF requests with INACTIVE app-rule readback | 4/4 |
+| Cleanup failures or retries in the observed interval | 0 recorded |
+| Monitor restarts or reconnects during the observed overnight interval | 0 recorded |
+| Repeated sleep after wake | Successfully handled |
+| Ambiguous state 3 and duplicate state 4 | No extra accepted transitions or ON reassertions recorded |
+
+The log contained eight accepted transitions. Each sleep event produced an ON request and ACTIVE readback; each wake event produced INACTIVE readback and a completed OFF request. Ambiguous state-3 reports appeared around transitions and during daytime. Historical statistics and apparently invalid statistics also accompanied reports; the filter correctly does not use them to classify sleep. Later daytime DailyRemind callbacks demonstrate continued callback delivery after the overnight interval.
+
+Representative sequence, with private timing and payloads removed:
+
+```text
+Topic 5: sleepState=5 SUBSEQUENT (freshness unverified)
+Accepted sleep transition: ASLEEP (5)
+Auto DND: ON requested (state 5; best-effort 12h non-wakeup expiry)
+Auto DND: ON readback: ACTIVE
+...
+Topic 5: sleepState=4 SUBSEQUENT (freshness unverified)
+Accepted sleep transition: AWAKE (4)
+Auto DND: OFF readback: INACTIVE
+Auto DND: OFF requested (state 4)
+```
+
+The measured interval from raw Topic 5 callback log entry to matching app-rule readback was approximately 18–105 ms across the eight events. This is the observed app-side log-to-readback interval, not physiological sleep detection latency, a benchmark under controlled load, or a measurement of actual notification suppression.
+
+### Interpretation and remaining limits
+
+- The operator approximately confirmed the repeated awakenings and return to sleep. Exact sleep/wake times were not independently cross-checked against source timestamps or a reference detector.
+- ACTIVE/INACTIVE refer to the app-associated rule's reported condition state. No continuous independent global Zen-state or vibration trace was captured during this night.
+- The log records no disconnect/reconnect between the preceding evening subscription and the following day's callbacks; this does not prove continuous process execution or the absence of all unlogged interruptions.
+- One successful automation night with four cycles is not an estimated population reliability rate. Reboot, force-stop, permission revocation, absent/hidden rule, and failure-only recovery scenarios need dedicated device tests.
+- The exact installed APK version/hash was not independently captured alongside this log. The test followed deployment of the alpha.7-era implementation.
+- No raw personal sleep timestamps, durations, quality scores, device identifiers, or diagnostic archive are published here.
+- There was a separate intermittent complication refresh report. ActivityManager showed the bridge's BIND_AUTO_CREATE | BIND_IMPORTANT connection and simultaneous Xiaomi watch-face and sleep-monitor health-service connections. Refresh later worked with sleep automation both on and off; the original failure was not reproduced and its root cause is unknown.
+
+**Decision:** retain the current native detector integration and prioritize additional nights, actual notification behavior, matched battery comparisons, and complication stability. No change to firmware or production automation logic follows from this checkpoint.

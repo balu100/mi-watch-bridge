@@ -11,7 +11,7 @@ A standalone Wear OS companion app for Xiaomi Watch 5, extending [Mi Complicatio
 [![Download APK](https://img.shields.io/badge/download-APK-brightgreen)](https://github.com/balu100/mi-watch-bridge/releases/download/v0.1.0-alpha.7/Mi-Watch-Bridge-v0.1.0-alpha.7.apk)
 
 > [!IMPORTANT]
-> **Experimental alpha.** Native sleep/wake callbacks and manual DND control have been verified separately on the watch. The current combined automatic DND implementation, redesigned interface and incremental battery consumption still require on-device validation. Do not rely on this preview for critical notification behavior.
+> **On-device milestone (2026-12-16):** Automatic Sleep DND completed four consecutive sleep/wake cycles during a natural overnight test on Xiaomi Watch 5. All four ON requests returned ACTIVE and all four OFF requests returned INACTIVE for the app's own Zen rule. This is an experimental alpha; longer-term reliability, effective notification behavior throughout sleep, and battery impact still need validation. Do not rely on it for critical notifications.
 
 ## Features
 
@@ -164,12 +164,16 @@ When [reporting an issue](../../issues), include your watch model, firmware, app
 
 | Component | Status |
 | --- | --- |
-| Original complication bridge | Retained and extended with recovery improvements |
-| Native sleep/wake subscription | Verified in one natural overnight diagnostic test |
+| Complication bridge | Retained; updates observed working with sleep automation both enabled and disabled. An intermittent refresh issue was reported and recovered; cause and long-term stability remain open. |
+| Native sleep/wake subscription | Verified across two natural overnight captures, including repeated sleep/wake events |
 | Manual DND and independent native/manual DND preservation | Verified in a separate on-device test |
-| Automatic sleep-to-DND cycle | Implemented; end-to-end watch validation pending |
-| Alpha.7 interface | APK prerelease published; on-device and round-screen validation pending |
+| Automatic sleep-to-DND cycle | Verified on-device: 4/4 ON and 4/4 OFF app-rule readbacks in one overnight automation test |
+| Alpha.7 interface | APK prerelease published; full UI regression testing pending |
 | Battery impact | Measurement pending |
+
+### Overnight validation
+
+The automation test on 2026-12-16 recorded eight accepted transitions (four sleep, four wake), all followed by the expected app-rule readback. No cleanup failure, reconnect, or retry was recorded during the test interval. The observed callback-to-readback interval was approximately 18–105 ms across all eight transitions; this measures app-side response, not the native detector's latency. The operator approximately confirmed the repeated awakenings. Exact physiological timing and notification suppression throughout each interval were not independently measured. See [research findings](findings.md#11-overnight-automatic-dnd-validation-2026-12-16) for evidence and limits.
 
 ## Documentation
 

@@ -2,6 +2,8 @@
 
 ## 0.1.0-alpha.7 — 2026-12-15
 
+**Validation update (2026-12-16):** first overnight automatic DND test passed four sleep/wake cycles with matching app-rule readbacks (4/4 ON, 4/4 OFF). No cleanup failure or reconnect recorded in the overnight trace. Longer-term stability, notification behavior and battery measurement remain open. See [findings](findings.md#11-overnight-automatic-dnd-validation-2026-12-16). Documentation only; no APK or version change.
+
 - Two primary switches: Complication Bridge and Automatic Sleep DND. The latter enables/disables monitoring and automation together; standalone diagnostics remain available in developer tools.
 - Reveal or hide developer tools by tapping the title seven times in succession. Manual DND tests and raw monitor status remain available there.
 - Show DND access settings only when access is missing, and require explicit opt-in after returning from settings. Show app-rule readback status and cleanup recovery separately from global DND; update on existing monitor events, activity resume and visible-only system broadcasts.

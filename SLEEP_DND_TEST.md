@@ -127,4 +127,14 @@ Use Check DND status to compare App rule (ACTIVE/INACTIVE/UNKNOWN) with Global D
 - Complication-only and sleep-only configurations: independent switches; Unfreeze only visible for the enabled bridge. With both off, no foreground service should be required.
 - Seven title taps reveal raw sleep diagnostics and manual DND tests; hide again by title or button. Monitor-only switch is disabled while automation is enabled. Existing diagnostic-only preference stays visible and can be stopped from the main screen.
 - Check permission changes and rule status when returning to the app or while it is visible; no UI readback polling. Recovery pending is visible even with automatic mode off and Retry cleanup is available when access is granted.
-- Verify rotation/activity recreation, permission settings cancellation, and on-device rendering on the round screen. Actual ZenRule readback and notification behavior still require device verification.
+- Verify rotation/activity recreation, permission settings cancellation, and on-device rendering on the round screen. The first overnight trace now verifies successful app-rule readback in normal operation (see result below). Full UI and actual notification behavior remain separate device checks.
+
+## First overnight automation result (2026-12-16)
+
+The persistent device log recorded four complete sleep/wake cycles, with four ACTIVE ON readbacks and four INACTIVE OFF readbacks. No cleanup failure or reconnect was recorded during the observed overnight interval. Ambiguous state 3 and duplicate state 4 did not cause additional accepted transitions. Callback-to-readback timing was approximately 18–105 ms.
+
+**Pass:** native callback delivery, state filtering, automatic app-rule ON/OFF, repeated sleep/wake cycles and readable implicit-rule state on this watch.
+
+**Still to verify:** multiple additional nights, exact detector timing against a reference, actual notification/vibration behavior, manual override and failure-path recovery on-device, full round-screen UI regression, and matched battery drain comparisons. The intermittent complication refresh report remains unresolved; collect binding and callback evidence before toggling features or using Unfreeze if it recurs.
+
+See [the public-safe evidence summary](findings.md#11-overnight-automatic-dnd-validation-2026-12-16). Keep raw personal logs private.
