@@ -60,7 +60,19 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keeps Xiaomi complications updating and optionally listens for native sleep events and controls app DND" />
+                android:value="Listens to native sleep events and controls this app’s DND rule" />
+        </service>
+
+        <service
+            android:name=".service.ComplicationBridgeService"
+            android:directBootAware="true"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:process=":keepalive">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the Xiaomi watch-face provider bound so its complications update on Wear OS" />
         </service>
 
         <receiver

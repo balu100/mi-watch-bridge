@@ -1,5 +1,7 @@
 # Mi Watch Bridge — Xiaomi Watch 5 Automatic Sleep DND
 
+> **Integration review branch (not a release):** Upstream Complication Bridge v1.1.0 now runs in its own process. The previous overnight test below predates this split. See the [integration notes and watch test matrix](docs/upstream-v1.1.0-integration.md) before considering installation.
+
 Automatically enable **Do Not Disturb (DND) when you fall asleep and turn it off when you wake up**, using Xiaomi Watch 5's native sleep detection. Mi Watch Bridge also helps keep Xiaomi health and weather complications updating on custom Wear OS watch faces.
 
 ![Source version](https://img.shields.io/badge/source-0.1.0-blue)
@@ -63,7 +65,7 @@ Turning the feature off stops sleep monitoring and requests deactivation of the 
 
 1. Enable **Complication Bridge**.
 2. Select your custom WFF watch face with Xiaomi complications.
-3. If updates remain frozen, tap **Unfreeze** and reselect the face if necessary.
+3. If updates remain frozen after enabling the Bridge or upgrading, switch to another watch face and back once.
 
 Wireless debugging can be turned off after setup.
 
@@ -71,7 +73,7 @@ Wireless debugging can be turned off after setup.
 
 The app subscribes to Xiaomi's native sleep events (MiHealthService, Topic 5). State `5` requests DND ON; state `4` requests OFF. Ambiguous state `3`, initial subscription snapshots and duplicate transitions do not trigger additional DND activation.
 
-Both features share one foreground service. Sleep monitoring does not acquire a wakelock or schedule wakeup alarms. Recovery includes bounded cleanup retries and a best-effort 12-hour non-wakeup expiry, not a guaranteed shutdown deadline. Local diagnostic logs may contain health information; redact them before sharing.
+The features run in separate foreground services. Sleep monitoring stays in the app process and does not acquire a wakelock or schedule wakeup alarms. Recovery includes bounded cleanup retries and a best-effort 12-hour non-wakeup expiry, not a guaranteed shutdown deadline. Local diagnostic logs may contain health information; redact them before sharing.
 
 ## FAQ
 

@@ -52,37 +52,13 @@ Xiaomi's app cause the update pipeline to collapse:
      runtime (`com.google.wear.watchface.runtime`) displays the last cached
      number forever.
 
-## How it works
+## How it works in the integration branch
 
-One foreground service (`KeepAliveService`) holds a persistent `bindService()`
-connection (`BIND_AUTO_CREATE | BIND_IMPORTANT`) to Xiaomi's `TransmitRXService`
-in `com.xiaomi.miwear.watchface`:
+The [upstream v1.1.0 service](https://github.com/lindepuu/wearos-mi-complication-bridge/releases/tag/v1.1.0) is adapted as `ComplicationBridgeService` in the `:keepalive` process. It keeps a foreground binding to Xiaomi's watch-face provider, holds valid null bindings, and uses timed retry/backoff when binding fails. The Sleep service no longer shares this lifecycle.
 
-- Our process is foreground → we are never frozen by Android.
-- Android's cached-app freezer will not freeze a process that another,
-  non-frozen process holds a binding to → the Xiaomi watch-face process stays
-  runnable, keeps its MiHealthService subscription, and the ~5-second topic
-  pushes keep refreshing the complications.
-- If the binding dies (`onBindingDied` / `onServiceDisconnected`), the service
-  re-binds automatically with a backoff (`5s` → `30s` → `5m`). Re-binding also
-  re-creates the Xiaomi process if it was killed.
-- If `onNullBinding` fires (Xiaomi's `onBind()` returns null for unrecognized
-  actions), the connection is **held**, not dropped — a registered
-  ServiceConnection still pins the provider out of the freezer.
-- Every (re)connect and every screen wake (throttled to once a minute)
-  automatically broadcasts `ACTION_REQUEST_UPDATE_ALL` to SysUI
-  (`com.google.wear.services` and `com.google.android.wearable.app`) across all
-  35 Xiaomi complication data sources — the recovery path for a watch that was
-  already in the broken state before the app was installed.
-- All persisted state lives in **device-protected storage** (the service is
-  `directBootAware` and starts at `LOCKED_BOOT_COMPLETED`, before the user
-  unlocks the watch — credential-encrypted prefs would crash it there).
-- The service restarts at boot (`LOCKED_BOOT_COMPLETED` / `BOOT_COMPLETED`)
-  and after app updates (`MY_PACKAGE_REPLACED`).
+No screen-on or connection-based per-source complication refresh broadcasts are sent by this fork. If the Xiaomi provider had already lost its underlying health subscription, rebinding may not make Wear OS reactivate its complications. Switch watch faces and back once to reactivate them. Sleep-only screen-on cleanup is independent of this mechanism and remains present.
 
-The **Unfreeze** button forces a clean re-bind (dropping any stale connection
-first) and re-requests a SysUI refresh — but you normally never need it:
-refreshes also happen automatically on every connect and screen wake.
+See [integration notes and watch test matrix](upstream-v1.1.0-integration.md) for what changed and what is not verified on the watch.
 
 ## Supported Xiaomi Complications (35 Data Sources)
 

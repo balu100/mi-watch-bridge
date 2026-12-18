@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.lindepuu.mibridge.manager.BridgeManager
+import com.lindepuu.mibridge.manager.ComplicationBridgeManager
+import com.lindepuu.mibridge.service.ComplicationBridgeService
 import com.lindepuu.mibridge.service.KeepAliveService
 import com.lindepuu.mibridge.sleep.AutoSleepDnd
 
@@ -41,11 +43,12 @@ class BootReceiver : BroadcastReceiver() {
                 AutoSleepDnd.recoverSession(context, "update recovery")
             }
         }
-        if (!BridgeManager.shouldRunService(context)) {
-            Log.i(TAG, "Both features disabled; not starting service")
-            return
+        if (BridgeManager.shouldRunService(context)) {
+            KeepAliveService.start(context, action)
         }
-        KeepAliveService.start(context, action)
+        if (ComplicationBridgeManager.isBridgeEnabled(context)) {
+            ComplicationBridgeService.start(context, action)
+        }
     }
 
     private companion object {

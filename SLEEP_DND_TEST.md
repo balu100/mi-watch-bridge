@@ -1,7 +1,7 @@
 # Mi Watch Bridge — sleep/DND diagnostic integration
 
 Auto Sleep DND enables monitoring and automation together. Standalone diagnostic-only monitoring and manual DND tests are available in Developer tools (tap the title seven times in succession).
-The existing foreground service runs if either Complication Bridge or Sleep monitor is enabled.
+On the upstream integration branch the two foreground services start independently. The Sleep service stays in the app process, and can briefly continue without monitoring while its existing failure-only cleanup budget is active. See [integration notes and watch test matrix](docs/upstream-v1.1.0-integration.md).
 Sleep monitoring is opt-in; the existing complication toggle retains its default.
 
 ## Build and test

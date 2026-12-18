@@ -29,6 +29,7 @@ object AutoSleepDnd {
     }
     private const val MAX_DURATION_MS = 12L * 60 * 60 * 1000
     private const val FALLBACK_DELAY_MS = 30L * 60 * 1000
+    private const val MAX_CLEANUP_FAILURES = 4
 
     // In-memory only: at most one duplicate 5 can retry a known pre-request
     // failure. Never reassert after ON was submitted or after manual override.
@@ -39,6 +40,11 @@ object AutoSleepDnd {
     fun hasPendingOwnership(context: Context): Boolean = deadline(context) != 0L
     fun isCleanupPending(context: Context): Boolean =
         hasPendingOwnership(context) && prefs(context).getBoolean(KEY_CLEANUP, false)
+
+    // Keep an opted-out Sleep service only while its existing bounded OFF
+    // retries can still benefit from screen-on recovery. No added alarm or poll.
+    fun hasAutomaticCleanupPending(context: Context): Boolean =
+        isCleanupPending(context) && prefs(context).getInt(KEY_FAILURES, 0) < MAX_CLEANUP_FAILURES
 
     private fun alarm(context: Context): AlarmManager =
         requireNotNull(context.getSystemService(AlarmManager::class.java)) { "AlarmManager unavailable" }
@@ -168,7 +174,7 @@ object AutoSleepDnd {
         } catch (e: Exception) {
             // SharedPreferences can change in-memory state even on a failed
             // commit. Restore the marker and keep a conservative cleanup state.
-            val nextFailure = (failures + 1).coerceAtMost(4)
+            val nextFailure = (failures + 1).coerceAtMost(MAX_CLEANUP_FAILURES)
             val delay = DndRetryPolicy.alarmDelayMs(nextFailure)
             val next = SystemClock.elapsedRealtime() + if (delay > 0) delay else FALLBACK_DELAY_MS
             val persisted = p.edit().putLong(KEY_DEADLINE, until).putBoolean(KEY_CLEANUP, true)

@@ -3,7 +3,6 @@
     <string name="header_title">Mi Watch Bridge</string>
     <string name="status_active">Bridge active</string>
     <string name="status_inactive">Bridge inactive</string>
-    <string name="btn_unfreeze_now">Unfreeze</string>
     <string name="toggle_bridge_title">Complication Bridge</string>
     <string name="toggle_bridge_desc">Keep watch face data updating</string>
     <string name="notif_channel_name">Mi Watch Bridge Keep-Alive</string>
@@ -19,4 +18,9 @@
     <string name="dnd_test_on">Test DND ON</string>
     <string name="dnd_test_off">Test DND OFF</string>
     <string name="dnd_test_desc">Manual controls require automatic sleep DND to be off. Turn the test off when finished.</string>
+    <string name="hint_switch_watchface">If data stays stale after enabling or updating the Bridge, switch watch faces and back once.</string>
+    <string name="complication_notif_channel_name">Complication Bridge</string>
+    <string name="complication_notif_channel_desc">Keeps Xiaomi complications updating on custom watch faces</string>
+    <string name="complication_notif_running_title">Complication Bridge</string>
+    <string name="complication_notif_running_text">Keeping Xiaomi complications active</string>
 </resources>

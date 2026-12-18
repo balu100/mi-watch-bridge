@@ -14,6 +14,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.lindepuu.mibridge.manager.BridgeManager
+import com.lindepuu.mibridge.manager.ComplicationBridgeManager
+import com.lindepuu.mibridge.service.ComplicationBridgeService
 import com.lindepuu.mibridge.service.KeepAliveService
 import com.lindepuu.mibridge.sleep.AutoSleepDnd
 
@@ -27,6 +29,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        val bridge = ComplicationBridgeManager.getSnapshot(this)
+        if (bridge.enabled && !bridge.bound) ComplicationBridgeService.start(this, "app_open")
+    }
+
     override fun onResume() {
         super.onResume()
         AutoSleepDnd.retryPending(this, "app resume", forceCleanup = true)
@@ -34,6 +42,7 @@ class MainActivity : ComponentActivity() {
             try {
                 ContextCompat.registerReceiver(
                     this, statusReceiver, IntentFilter().apply {
+                        addAction(ComplicationBridgeManager.ACTION_STATUS_CHANGED)
                         addAction(NotificationManager.ACTION_NOTIFICATION_POLICY_ACCESS_GRANTED_CHANGED)
                         addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
                         addAction(NotificationManager.ACTION_AUTOMATIC_ZEN_RULE_STATUS_CHANGED)

@@ -27,7 +27,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,7 +38,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.Button
-import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
@@ -49,18 +47,17 @@ import com.lindepuu.mibridge.R
 import com.lindepuu.mibridge.sleep.SleepMonitor
 import com.lindepuu.mibridge.sleep.AutoSleepDnd
 import com.lindepuu.mibridge.manager.BridgeManager
+import com.lindepuu.mibridge.manager.BridgeManager.ForegroundStatus
+import com.lindepuu.mibridge.manager.ComplicationBridgeManager
 import com.lindepuu.mibridge.presentation.theme.MiBridgeTheme
-import com.lindepuu.mibridge.service.KeepAliveService
-import kotlinx.coroutines.launch
 
 @Composable
 fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
-
-    var snapshot by remember { mutableStateOf(BridgeManager.getSnapshot(context)) }
-    var busy by remember { mutableStateOf(false) }
-    var note by remember { mutableStateOf<String?>(null) }
+    var snapshot by remember { mutableStateOf(ComplicationBridgeManager.getSnapshot(context)) }
+    var sleepForegroundStatus by remember {
+        mutableStateOf(BridgeManager.KeepAliveServiceRunningHolder.foregroundStatus)
+    }
     var sleepEnabled by remember { mutableStateOf(BridgeManager.isSleepMonitorEnabled(context)) }
     var sleepStatus by remember { mutableStateOf(SleepMonitor.getStatus()) }
     var autoEnabled by remember { mutableStateOf(BridgeManager.isAutoDndEnabled(context)) }
@@ -76,6 +73,7 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
     val supportsDnd = Build.VERSION.SDK_INT >= 35
 
     fun refreshDndUi() {
+        sleepForegroundStatus = BridgeManager.KeepAliveServiceRunningHolder.foregroundStatus
         sleepEnabled = BridgeManager.isSleepMonitorEnabled(context)
         sleepStatus = SleepMonitor.getStatus()
         autoEnabled = BridgeManager.isAutoDndEnabled(context)
@@ -106,8 +104,14 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
 
     LaunchedEffect(statusVersion, uiActive, developerTools) {
         if (!uiActive) return@LaunchedEffect
-        snapshot = BridgeManager.getSnapshot(context)
+        snapshot = ComplicationBridgeManager.getSnapshot(context)
         refreshDndUi()
+    }
+
+    val foregroundUnavailable = when (sleepForegroundStatus) {
+        ForegroundStatus.NOT_RUNNING -> "Service starting or unavailable"
+        ForegroundStatus.RUNNING -> null
+        ForegroundStatus.PROMOTION_FAILED -> "Foreground service start failed"
     }
 
     val sleepSummary = when {
@@ -116,7 +120,7 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
         !autoEnabled && sleepEnabled -> "Diagnostics only"
         !autoEnabled -> "Disabled"
         !dndAccess -> "Permission required"
-        !snapshot.serviceRunning -> "Service starting or unavailable"
+        foregroundUnavailable != null -> foregroundUnavailable
         !sleepStatus.startsWith("Subscribed") -> sleepStatus.substringBefore(" • ")
         sleepStatus.contains("ASLEEP (5)") -> when (ownRule) {
             "ACTIVE" -> "Asleep · app DND active"
@@ -134,6 +138,7 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
     val bridgeSummary = when {
         !snapshot.enabled -> "Disabled"
         !snapshot.watchfaceInstalled -> "Xiaomi watch-face service unavailable"
+        snapshot.foregroundPromotionFailed -> "Foreground service start failed"
         !snapshot.serviceRunning -> "Service starting or unavailable"
         snapshot.bindingInFlight -> "Connecting"
         snapshot.bound -> "Active"
@@ -169,8 +174,8 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
                 SwitchButton(
                     checked = snapshot.enabled,
                     onCheckedChange = { enabled ->
-                        BridgeManager.setBridgeEnabled(context, enabled)
-                        snapshot = BridgeManager.getSnapshot(context)
+                        ComplicationBridgeManager.setBridgeEnabled(context, enabled)
+                        snapshot = ComplicationBridgeManager.getSnapshot(context)
                     },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.toggle_bridge_title)) },
@@ -254,64 +259,23 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
                 }
 
                 if (snapshot.enabled) {
-                    Button(
-                        onClick = {
-                            if (!busy) {
-                                coroutineScope.launch {
-                                    busy = true
-                                    note = "Rebinding + requesting refresh..."
-                                    try {
-                                        KeepAliveService.start(context, "manual")
-                                        val refreshed = BridgeManager.requestComplicationRefresh(context)
-                                        note = if (refreshed) {
-                                            "Refresh requested from SysUI"
-                                        } else {
-                                            "Rebind sent (refresh not taken)"
-                                        }
-                                    } catch (t: Throwable) {
-                                        note = "Failed: ${t.message}"
-                                    } finally {
-                                        snapshot = BridgeManager.getSnapshot(context)
-                                        busy = false
-                                    }
-                                }
-                            }
-                        },
-                        enabled = !busy && snapshot.watchfaceInstalled && snapshot.enabled,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        )
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_refresh),
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.btn_unfreeze_now),
-                                fontWeight = FontWeight.SemiBold
-                            )
+                    Text(
+                        stringResource(R.string.hint_switch_watchface),
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center
+                    )
+                    snapshot.lastError?.let {
+                        if (!snapshot.foregroundPromotionFailed) {
+                            Text(it, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.tertiary)
                         }
-                    }
-                }
-                if (snapshot.enabled) {
-                    (note ?: snapshot.lastError)?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.tertiary)
                     }
                 }
 
                 // Preserve existing diagnostic-only opt-ins on upgrade, but
                 // make their background activity visible and easy to stop.
                 if (sleepEnabled && !autoEnabled) {
-                    Text("Sleep diagnostics running (no automation)",
+                    Text(foregroundUnavailable ?: "Sleep diagnostics running (no automation)",
                         style = MaterialTheme.typography.bodySmall)
                     Button(onClick = {
                         BridgeManager.setSleepMonitorEnabled(context, false)
@@ -325,7 +289,7 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
                     StatusCard(
                         subtitle = buildSubtitle(snapshot),
                         note = snapshot.lastError,
-                        isOk = snapshot.enabled && snapshot.bound,
+                        isOk = snapshot.enabled && snapshot.serviceRunning && snapshot.bound,
                         modifier = Modifier.fillMaxWidth()
                     )
                     SwitchButton(
@@ -337,7 +301,7 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
                         },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text(stringResource(R.string.toggle_sleep_title)) },
-                        secondaryLabel = { Text(if (sleepEnabled) sleepStatus else
+                        secondaryLabel = { Text(if (sleepEnabled) foregroundUnavailable ?: sleepStatus else
                             stringResource(R.string.toggle_sleep_desc)) }
                     )
                     DndTestControls(autoEnabled)
@@ -405,7 +369,7 @@ private fun StatusCard(
     }
 }
 
-private fun buildSubtitle(snapshot: BridgeManager.BridgeSnapshot): String {
+private fun buildSubtitle(snapshot: ComplicationBridgeManager.BridgeSnapshot): String {
     if (!snapshot.watchfaceInstalled) {
         return "Xiaomi watch-face package not found."
     }
@@ -419,7 +383,12 @@ private fun buildSubtitle(snapshot: BridgeManager.BridgeSnapshot): String {
     } else {
         "never"
     }
-    return "Service: ${if (snapshot.serviceRunning) "running" else "stopped"}" +
+    val serviceStatus = when {
+        snapshot.foregroundPromotionFailed -> "foreground start failed"
+        snapshot.serviceRunning -> "running"
+        else -> "stopped"
+    }
+    return "Service: $serviceStatus" +
         " • Binding: ${if (snapshot.bound) "held" else if (snapshot.bindingInFlight) "connecting" else "down"}" +
         " • Last event: $since"
 }
