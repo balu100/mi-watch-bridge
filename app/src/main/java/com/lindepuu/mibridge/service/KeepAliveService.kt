@@ -25,6 +25,7 @@ import com.lindepuu.mibridge.R
 import com.lindepuu.mibridge.sleep.SleepMonitor
 import com.lindepuu.mibridge.sleep.AutoSleepDnd
 import com.lindepuu.mibridge.manager.BridgeManager
+import com.lindepuu.mibridge.manager.BridgeManager.ForegroundStatus
 import com.lindepuu.mibridge.presentation.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -220,6 +221,7 @@ class KeepAliveService : Service() {
         AutoSleepDnd.endSession(this, "service stopped")
         unregisterScreenReceiver()
         BridgeManager.KeepAliveServiceRunningHolder.running = false
+        updateForegroundStatus(ForegroundStatus.NOT_RUNNING)
         dropConnection()
         recordState(connected = false, binding = false, error = null)
         serviceScope.cancel()
@@ -263,7 +265,7 @@ class KeepAliveService : Service() {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
 
-        try {
+        val status = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(
                     NOTIFICATION_ID, notification,
@@ -272,11 +274,21 @@ class KeepAliveService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+            ForegroundStatus.RUNNING
         } catch (t: Throwable) {
             // e.g. FGS start restrictions in weird states - log and let the
             // START_STICKY + BootReceiver retry ladder handle it.
             Log.e(TAG, "startForeground failed", t)
+            ForegroundStatus.PROMOTION_FAILED
         }
+        updateForegroundStatus(status)
+    }
+
+    private fun updateForegroundStatus(status: ForegroundStatus) {
+        val holder = BridgeManager.KeepAliveServiceRunningHolder
+        if (holder.foregroundStatus == status) return
+        holder.foregroundStatus = status
+        BridgeManager.notifyStatusChanged()
     }
 
     // ---------------------------------------------------------------- binding

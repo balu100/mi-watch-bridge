@@ -49,6 +49,7 @@ import com.lindepuu.mibridge.R
 import com.lindepuu.mibridge.sleep.SleepMonitor
 import com.lindepuu.mibridge.sleep.AutoSleepDnd
 import com.lindepuu.mibridge.manager.BridgeManager
+import com.lindepuu.mibridge.manager.BridgeManager.ForegroundStatus
 import com.lindepuu.mibridge.presentation.theme.MiBridgeTheme
 import com.lindepuu.mibridge.service.KeepAliveService
 import kotlinx.coroutines.launch
@@ -110,13 +111,19 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
         refreshDndUi()
     }
 
+    val foregroundUnavailable = when (snapshot.foregroundStatus) {
+        ForegroundStatus.NOT_RUNNING -> "Service starting or unavailable"
+        ForegroundStatus.RUNNING -> null
+        ForegroundStatus.PROMOTION_FAILED -> "Foreground service start failed"
+    }
+
     val sleepSummary = when {
         cleanupPending || (autoOwned && !autoEnabled) -> "Recovery pending"
         !autoEnabled && ownRule == "ACTIVE" -> "App DND active (manual)"
         !autoEnabled && sleepEnabled -> "Diagnostics only"
         !autoEnabled -> "Disabled"
         !dndAccess -> "Permission required"
-        !snapshot.serviceRunning -> "Service starting or unavailable"
+        foregroundUnavailable != null -> foregroundUnavailable
         !sleepStatus.startsWith("Subscribed") -> sleepStatus.substringBefore(" • ")
         sleepStatus.contains("ASLEEP (5)") -> when (ownRule) {
             "ACTIVE" -> "Asleep · app DND active"
@@ -134,7 +141,7 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
     val bridgeSummary = when {
         !snapshot.enabled -> "Disabled"
         !snapshot.watchfaceInstalled -> "Xiaomi watch-face service unavailable"
-        !snapshot.serviceRunning -> "Service starting or unavailable"
+        foregroundUnavailable != null -> foregroundUnavailable
         snapshot.bindingInFlight -> "Connecting"
         snapshot.bound -> "Active"
         else -> "Retrying"
@@ -311,7 +318,7 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
                 // Preserve existing diagnostic-only opt-ins on upgrade, but
                 // make their background activity visible and easy to stop.
                 if (sleepEnabled && !autoEnabled) {
-                    Text("Sleep diagnostics running (no automation)",
+                    Text(foregroundUnavailable ?: "Sleep diagnostics running (no automation)",
                         style = MaterialTheme.typography.bodySmall)
                     Button(onClick = {
                         BridgeManager.setSleepMonitorEnabled(context, false)
@@ -325,7 +332,7 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
                     StatusCard(
                         subtitle = buildSubtitle(snapshot),
                         note = snapshot.lastError,
-                        isOk = snapshot.enabled && snapshot.bound,
+                        isOk = snapshot.enabled && snapshot.bound && foregroundUnavailable == null,
                         modifier = Modifier.fillMaxWidth()
                     )
                     SwitchButton(
@@ -337,7 +344,7 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
                         },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text(stringResource(R.string.toggle_sleep_title)) },
-                        secondaryLabel = { Text(if (sleepEnabled) sleepStatus else
+                        secondaryLabel = { Text(if (sleepEnabled) foregroundUnavailable ?: sleepStatus else
                             stringResource(R.string.toggle_sleep_desc)) }
                     )
                     DndTestControls(autoEnabled)
@@ -419,7 +426,12 @@ private fun buildSubtitle(snapshot: BridgeManager.BridgeSnapshot): String {
     } else {
         "never"
     }
-    return "Service: ${if (snapshot.serviceRunning) "running" else "stopped"}" +
+    val serviceStatus = when (snapshot.foregroundStatus) {
+        ForegroundStatus.NOT_RUNNING -> "stopped"
+        ForegroundStatus.RUNNING -> "running"
+        ForegroundStatus.PROMOTION_FAILED -> "foreground start failed"
+    }
+    return "Service: $serviceStatus" +
         " • Binding: ${if (snapshot.bound) "held" else if (snapshot.bindingInFlight) "connecting" else "down"}" +
         " • Last event: $since"
 }

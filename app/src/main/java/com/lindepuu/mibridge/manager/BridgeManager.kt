@@ -132,7 +132,7 @@ object BridgeManager {
 
     data class BridgeSnapshot(
         val watchfaceInstalled: Boolean,
-        val serviceRunning: Boolean,
+        val foregroundStatus: ForegroundStatus,
         val bound: Boolean,
         val bindingInFlight: Boolean,
         val enabled: Boolean,
@@ -144,7 +144,7 @@ object BridgeManager {
         val prefs = getDevicePrefs(context)
         return BridgeSnapshot(
             watchfaceInstalled = isPackageInstalled(context, WATCHFACE_PACKAGE),
-            serviceRunning = KeepAliveServiceRunningHolder.running,
+            foregroundStatus = KeepAliveServiceRunningHolder.foregroundStatus,
             bound = prefs.getBoolean(KeepAliveService.KEY_BOUND, false),
             bindingInFlight = prefs.getBoolean(KeepAliveService.KEY_BINDING, false),
             enabled = isBridgeEnabled(context),
@@ -153,9 +153,16 @@ object BridgeManager {
         )
     }
 
+    enum class ForegroundStatus { NOT_RUNNING, RUNNING, PROMOTION_FAILED }
+
     object KeepAliveServiceRunningHolder {
+        // Instance lifecycle for boot and app-open recovery, not a foreground status.
         @Volatile
         var running: Boolean = false
+
+        // For display only; never drives startup or cleanup.
+        @Volatile
+        var foregroundStatus = ForegroundStatus.NOT_RUNNING
     }
 
     // ---------------------------------------------------------------- recovery nudge
