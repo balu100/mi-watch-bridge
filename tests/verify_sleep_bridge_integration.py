@@ -16,6 +16,7 @@ class IntegrationBoundaries(unittest.TestCase):
         self.sleep_manager = (SRC / "manager/BridgeManager.kt").read_text(encoding="utf-8")
         self.bridge_manager = (SRC / "manager/ComplicationBridgeManager.kt").read_text(encoding="utf-8")
         self.ui = (SRC / "presentation/MiBridgeScreen.kt").read_text(encoding="utf-8")
+        self.cleanup_receiver = (SRC / "receiver/PostBudgetCleanupReceiver.kt").read_text(encoding="utf-8")
 
     def test_components_and_dnd_permission(self):
         root = ET.parse(APP / "AndroidManifest.xml").getroot()
@@ -33,6 +34,11 @@ class IntegrationBoundaries(unittest.TestCase):
         self.assertIsNotNone(expiry)
         self.assertIsNone(expiry.get(NS + "process"))
         self.assertEqual(expiry.get(NS + "exported"), "false")
+        cleanup = next(el for el in root.findall("application/receiver")
+                       if el.get(NS + "name") == ".receiver.PostBudgetCleanupReceiver")
+        self.assertIsNone(cleanup.get(NS + "process"))
+        self.assertEqual(cleanup.get(NS + "exported"), "false")
+        self.assertEqual(cleanup.get(NS + "directBootAware"), "true")
         self.assertIn("android.permission.ACCESS_NOTIFICATION_POLICY",
                       [el.get(NS + "name") for el in root.findall("uses-permission")])
 
@@ -41,7 +47,7 @@ class IntegrationBoundaries(unittest.TestCase):
         self.assertIn("NOTIFICATION_ID = 1002", self.bridge)
         self.assertIn("mi_bridge_keepalive", self.sleep)
         self.assertIn("mi_complication_bridge_keepalive", self.bridge)
-        for word in ("SleepMonitor", "AutoSleepDnd", "ACTION_REQUEST_UPDATE_ALL", "ACTION_SCREEN_ON"):
+        for word in ("SleepMonitor", "AutoSleepDnd", "ACTION_REQUEST_UPDATE_ALL"):
             self.assertNotIn(word, self.bridge)
         self.assertNotIn("ComplicationBridge", self.sleep)
         self.assertNotIn("ComplicationBridge", self.sleep_manager)
@@ -50,6 +56,57 @@ class IntegrationBoundaries(unittest.TestCase):
         self.assertIn("KeepAliveService.stop(context)", self.sleep_manager)
         self.assertIn('AutoSleepDnd.retryPending(this@KeepAliveService, "screen on")', self.sleep)
         self.assertIn("AutoSleepDnd.hasAutomaticCleanupPending(context)", self.sleep_manager)
+
+    def test_bridge_only_forwards_due_screen_signal(self):
+        self.assertIn("Intent.ACTION_SCREEN_ON", self.bridge)
+        self.assertIn("PostBudgetCleanupReceiver.forwardIfDue", self.bridge)
+        self.assertIn("hint.isDue", self.cleanup_receiver)
+        self.assertIn("AutoSleepDnd.hasAutomaticCleanupPending(context)", self.cleanup_receiver)
+        self.assertIn("AutoSleepDnd.retryPending", self.cleanup_receiver)
+        self.assertNotIn("forceCleanup", self.cleanup_receiver)
+        for word in ("AlarmManager", "startForegroundService", "postDelayed"):
+            self.assertNotIn(word, self.cleanup_receiver)
+
+    def test_exhausted_cleanup_hint_is_recovered_after_same_boot_update(self):
+        auto_sleep = (SRC / "sleep/AutoSleepDnd.kt").read_text(encoding="utf-8")
+        recovery = auto_sleep.split("fun recoverSession(", 1)[1].split("fun retryPending(", 1)[0]
+        self.assertIn("currentBoot < 0 || currentBoot != savedBoot", recovery)
+        self.assertIn("SystemClock.elapsedRealtime() >= at", recovery)
+        self.assertIn("schedule(context, at)", recovery)
+        self.assertIn("publishPostBudgetHint(context, currentBoot, at)", recovery)
+        helper = auto_sleep.split("private fun publishPostBudgetHint(", 1)[1].split("fun prepare(", 1)[0]
+        self.assertIn("hasAutomaticCleanupPending(context)", helper)
+        self.assertIn("BridgeManager.isSleepMonitorEnabled(context)", helper)
+        self.assertIn(".publish(boot, at)", helper)
+        self.assertNotIn(".commit()", recovery)
+
+    def test_provider_loss_uses_backoff(self):
+        self.assertIn('retryBinding("Disconnected; rebinding")', self.bridge)
+        self.assertIn('retryBinding("Binding died; rebinding")', self.bridge)
+        self.assertIn("reconnectBackoff.failed(SystemClock.elapsedRealtime())", self.bridge)
+        self.assertIn("scheduleRebind(delayMs, freshUri = true)", self.bridge)
+        self.assertIn("bindingInFlight || rebindJob?.isActive == true", self.bridge)
+        self.assertEqual(self.bridge.count("bindService(intent, conn,"), 1)
+
+    def test_failed_promotions_do_not_start_work_or_return_sticky(self):
+        # Structural regression check only: platform foreground restrictions need a device.
+        for source, failed, first_setup, first_start_work in (
+                (self.sleep, "!foregroundReady", "registerScreenReceiver()", "sleepMonitor.setEnabled("),
+                (self.bridge, "promotionError != null", "registerReceiver(", "scheduleRebind(")):
+            create = source.split("override fun onCreate() {", 1)[1].split("override fun onStartCommand", 1)[0]
+            start = source.split("override fun onStartCommand", 1)[1].split("override fun onDestroy()", 1)[0]
+            self.assertEqual(source.count("startAsForeground()"), 2)  # definition and single call
+            self.assertLess(create.index("startAsForeground()"), create.index("if (" + failed + ")"))
+            self.assertLess(create.index("stopSelf()"), create.index(first_setup))
+            self.assertLess(start.index("if (" + failed + ")"), start.index("stopSelfResult(startId)"))
+            self.assertLess(start.index("return START_NOT_STICKY"), start.index(first_start_work))
+
+    def test_failed_foreground_status_survives_teardown(self):
+        destroy_sleep = self.sleep.split("override fun onDestroy()", 1)[1].split("override fun onBind", 1)[0]
+        self.assertIn("if (foregroundReady) updateForegroundStatus(ForegroundStatus.NOT_RUNNING)", destroy_sleep)
+        self.assertIn('AutoSleepDnd.recoverSession(this, "foreground startup rejected")', destroy_sleep)
+        self.assertIn("error = promotionError ?: error", self.bridge)
+        self.assertIn("running = false, connected = false, binding = false", self.bridge)
 
     def test_foreground_status_is_displayed_per_component(self):
         self.assertIn("ForegroundStatus.PROMOTION_FAILED", self.sleep)

@@ -106,6 +106,7 @@ The overnight callback-to-readback interval was approximately 18–105 ms, not t
 - [Installation and build guide](docs/installation.md)
 - [Technical findings and validation evidence](findings.md)
 - [Sleep/DND testing and troubleshooting](SLEEP_DND_TEST.md)
+- [Ultimate Edition test branch and acceptance plan](docs/ultimate-edition.md)
 - [Complication bridge internals](docs/complication-bridge.md)
 - [Changelog](CHANGELOG.md)
 

@@ -92,10 +92,10 @@ This test does not execute Android Binder, AlarmManager or Zen APIs.
 
 ## Alpha.3 failure and battery validation
 
-- Failed app-rule OFF remains marked as cleanup pending. One duplicate wake can retry immediately; failure-only non-wakeup alarms use 1/5/30-minute backoff. After the budget, existing screen/app/boot events or manual cleanup can retry. A revoked permission or force-stop can still block cleanup.
+- Failed app-rule OFF remains marked as cleanup pending. One duplicate wake can retry immediately; failure-only non-wakeup alarms use 1/5/30-minute backoff. After the budget, screen events can retry while the Sleep service remains enabled or, on the upstream integration branch, while Bridge is enabled and the cleanup deadline is due. App/boot events or manual cleanup remain available. A revoked permission or force-stop can still block cleanup.
 - An initial 5 or a pre-acknowledgment callback is still ignored. A duplicate 5 retries only a known pre-request failure once; never after a submitted ON, a timeout or manual override.
 - The subscription watchdog marks an IPC stall after 30 seconds of awake time; it does not cancel a synchronous Binder call. No more subscription operations are queued while the worker is blocked.
-- The complication bridge keeps both destinations and existing screen-wake refresh cadence, coalescing only complete batches dispatched within 5 seconds for the same binding generation; a new binding still forces a fresh batch.
+- The Alpha.3 test used forced complication refreshes. The v1.1.0 integration deliberately removes the per-source broadcasts; see [integration acceptance checks](docs/upstream-v1.1.0-integration.md) for stale complications and reconnect cases.
 
 Run the pure Java tests (from repository root):
 
@@ -113,7 +113,7 @@ Use Check DND status to compare App rule (ACTIVE/INACTIVE/UNKNOWN) with Global D
 
 - Before overnight automation, check the app rule readback while OFF. It should report INACTIVE, not UNKNOWN. For a stronger device check, disable automation, use Test DND ON/OFF and Check DND status, and compare with dumpsys notification. Re-enable automation only after OFF.
 - UNKNOWN and ACTIVE after an OFF request both retain ownership and enter the bounded cleanup path; only INACTIVE clears ownership. A persistently unavailable API may prevent future automatic ON even when the rule is actually inactive. Do not equate global DND OFF with app-rule confirmation.
-- Simulate cancellation of a pending cleanup alarm during process restart/update: startup recovery must re-arm at the original deadline, not increment the failure count. If overdue, attempt OFF now. If the automatic retry budget was exhausted, do not schedule another automatic retry; normal screen/app/boot events and explicit cleanup remain recovery opportunities.
+- Simulate cancellation of a pending cleanup alarm during process restart/update: startup recovery must re-arm at the original deadline, not increment the failure count. If overdue, attempt OFF now. If the automatic retry budget was exhausted, do not schedule another automatic retry; screen events (when the Sleep or Bridge screen listener is active), app/boot events and explicit cleanup remain recovery opportunities.
 - Reboot still attempts immediate cleanup rather than trusting a previous boot's elapsedRealtime deadline.
 
 ## Alpha.6 rule deletion and reboot recovery

@@ -33,6 +33,7 @@ class KeepAliveService : Service() {
     private val sleepMonitor by lazy { SleepMonitor(this) { BridgeManager.notifyStatusChanged() } }
     private var screenReceiverRegistered = false
     private var destroyed = false
+    private var foregroundReady = false
 
     private val screenOnReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent?) {
@@ -44,7 +45,19 @@ class KeepAliveService : Service() {
     override fun onCreate() {
         super.onCreate()
         BridgeManager.KeepAliveServiceRunningHolder.running = true
-        startAsForeground()
+        foregroundReady = try {
+            startAsForeground()
+            true
+        } catch (e: RuntimeException) {
+            Log.e(TAG, "Sleep foreground promotion failed", e)
+            false
+        }
+        updateForegroundStatus(if (foregroundReady) ForegroundStatus.RUNNING else ForegroundStatus.PROMOTION_FAILED)
+        if (!foregroundReady) {
+            // Do not subscribe, install a receiver or return sticky without foreground status.
+            stopSelf()
+            return
+        }
         AutoSleepDnd.recoverSession(this, "service startup recovery")
         registerScreenReceiver()
         serviceScope.launch {
@@ -55,8 +68,10 @@ class KeepAliveService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startAsForeground()
-        BridgeManager.KeepAliveServiceRunningHolder.running = true
+        if (!foregroundReady) {
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
         sleepMonitor.setEnabled(BridgeManager.isSleepMonitorEnabled(this))
         if (!BridgeManager.shouldRunService(this)) {
             stopSelf(startId)
@@ -68,11 +83,16 @@ class KeepAliveService : Service() {
     override fun onDestroy() {
         destroyed = true
         serviceScope.cancel()
-        sleepMonitor.setEnabled(false)
-        AutoSleepDnd.endSession(this, "service stopped")
+        if (foregroundReady) {
+            sleepMonitor.setEnabled(false)
+            AutoSleepDnd.endSession(this, "service stopped")
+        } else {
+            // No monitor was started; restore any previous app-owned cleanup and its deadline.
+            AutoSleepDnd.recoverSession(this, "foreground startup rejected")
+        }
         unregisterScreenReceiver()
         BridgeManager.KeepAliveServiceRunningHolder.running = false
-        updateForegroundStatus(ForegroundStatus.NOT_RUNNING)
+        if (foregroundReady) updateForegroundStatus(ForegroundStatus.NOT_RUNNING)
         BridgeManager.notifyStatusChanged()
         super.onDestroy()
     }
@@ -112,23 +132,11 @@ class KeepAliveService : Service() {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
 
-        val status = try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(
-                    NOTIFICATION_ID, notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                )
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
-            }
-            ForegroundStatus.RUNNING
-        } catch (t: Throwable) {
-            // e.g. FGS start restrictions in weird states - log and let the
-            // START_STICKY + BootReceiver retry ladder handle it.
-            Log.e(TAG, "startForeground failed", t)
-            ForegroundStatus.PROMOTION_FAILED
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
         }
-        updateForegroundStatus(status)
     }
 
     private fun updateForegroundStatus(status: ForegroundStatus) {

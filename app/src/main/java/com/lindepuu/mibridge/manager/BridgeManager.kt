@@ -3,6 +3,7 @@ package com.lindepuu.mibridge.manager
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import com.lindepuu.mibridge.receiver.PostBudgetCleanupReceiver
 import com.lindepuu.mibridge.service.KeepAliveService
 import com.lindepuu.mibridge.sleep.AutoSleepDnd
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,7 +38,8 @@ object BridgeManager {
             putBoolean(KEY_SLEEP_MONITOR, enabled)
             if (!enabled) putBoolean(KEY_AUTO_DND, false)
         }
-        if (!enabled) AutoSleepDnd.release(context, "monitor disabled")
+        if (enabled) PostBudgetCleanupReceiver.deadline(context).clear()
+        else AutoSleepDnd.release(context, "monitor disabled")
         syncService(context)
         notifyStatusChanged()
     }

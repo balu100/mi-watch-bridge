@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.SystemClock
 import android.provider.Settings
 import com.lindepuu.mibridge.manager.BridgeManager
+import com.lindepuu.mibridge.receiver.PostBudgetCleanupReceiver
 import com.lindepuu.mibridge.receiver.SleepDndExpiryReceiver
 
 /**
@@ -59,6 +60,16 @@ object AutoSleepDnd {
     private fun log(context: Context, event: String) {
         SleepMonitor.appendEvent(context, "Auto DND: " + event)
         BridgeManager.notifyStatusChanged()
+    }
+
+    /** Republish an exhausted same-boot deadline without extending its backoff. */
+    private fun publishPostBudgetHint(context: Context, boot: Int, at: Long) {
+        if (boot < 0 || !isCleanupPending(context) || hasAutomaticCleanupPending(context) ||
+            BridgeManager.isSleepMonitorEnabled(context)
+        ) return
+        if (!PostBudgetCleanupReceiver.deadline(context).publish(boot, at)) {
+            log(context, "Could not publish screen-on cleanup hint")
+        }
     }
 
     fun prepare(context: Context) {
@@ -143,7 +154,10 @@ object AutoSleepDnd {
     fun release(context: Context, reason: String): Boolean {
         retryActivation = false
         val until = deadline(context)
-        if (until == 0L) return true
+        if (until == 0L) {
+            PostBudgetCleanupReceiver.deadline(context).clear()
+            return true
+        }
         val p = prefs(context)
         val failures = p.getInt(KEY_FAILURES, 0)
         var seen = p.getBoolean(KEY_RULE_SEEN, false)
@@ -168,6 +182,7 @@ object AutoSleepDnd {
                 .remove(KEY_RULE_SEEN).commit()) {
                 "Cannot clear DND ownership marker"
             }
+            PostBudgetCleanupReceiver.deadline(context).clear()
             runCatching { alarm(context).cancel(expiryIntent(context)) }
             log(context, "OFF requested ($reason)")
             true
@@ -177,9 +192,11 @@ object AutoSleepDnd {
             val nextFailure = (failures + 1).coerceAtMost(MAX_CLEANUP_FAILURES)
             val delay = DndRetryPolicy.alarmDelayMs(nextFailure)
             val next = SystemClock.elapsedRealtime() + if (delay > 0) delay else FALLBACK_DELAY_MS
+            val boot = bootCount(context)
             val persisted = p.edit().putLong(KEY_DEADLINE, until).putBoolean(KEY_CLEANUP, true)
-                .putInt(KEY_BOOT_COUNT, bootCount(context)).putBoolean(KEY_RULE_SEEN, seen)
+                .putInt(KEY_BOOT_COUNT, boot).putBoolean(KEY_RULE_SEEN, seen)
                 .putInt(KEY_FAILURES, nextFailure).putLong(KEY_RETRY_AT, next).commit()
+            if (delay <= 0L) publishPostBudgetHint(context, boot, next)
             if (!persisted) log(context, "Cleanup marker persistence failed")
             log(context, "OFF failed ($reason): ${e.message}; cleanup pending")
             if (delay > 0) {
@@ -233,6 +250,9 @@ object AutoSleepDnd {
             } catch (e: Exception) {
                 log(context, "Cleanup alarm restore failed ($reason): ${e.message}")
             }
+        } else {
+            // The previous installed version may not have written a screen hint.
+            publishPostBudgetHint(context, currentBoot, at)
         }
     }
 

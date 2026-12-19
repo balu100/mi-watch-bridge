@@ -76,6 +76,11 @@
         </service>
 
         <receiver
+            android:name=".receiver.PostBudgetCleanupReceiver"
+            android:directBootAware="true"
+            android:exported="false" />
+
+        <receiver
             android:name=".receiver.SleepDndExpiryReceiver"
             android:directBootAware="true"
             android:exported="false" />

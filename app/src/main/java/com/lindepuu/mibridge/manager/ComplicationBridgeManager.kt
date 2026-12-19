@@ -7,21 +7,19 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
 import android.util.Log
-import androidx.core.util.AtomicFile
 import com.lindepuu.mibridge.service.ComplicationBridgeService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.io.FileNotFoundException
-import java.io.FileOutputStream
 import java.util.Properties
 
 /**
  * Small coordinator: user toggle and multi-process-safe status snapshot.
  *
  * User config (`bridge_config.properties`) and live service status
- * (`bridge_status.properties`) live in separate `AtomicFile`-backed files under
+ * (`bridge_status.properties`) live in separately committed files under
  * device-protected storage so the UI process and the `:keepalive` process never
  * overwrite each other's state—including during Direct Boot (`LOCKED_BOOT_COMPLETED`).
  */
@@ -74,29 +72,22 @@ object ComplicationBridgeManager {
     }
 
     private fun readAtomicProperties(file: File): Properties? {
-        val props = Properties()
         return try {
-            AtomicFile(file).openRead().use { props.load(it) }
-            props
+            BridgePropertySnapshot.read(file)
         } catch (_: FileNotFoundException) {
             null
-        } catch (t: Throwable) {
-            Log.w(TAG, "Failed reading ${file.name}: ${t.message}")
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed reading ${file.name}: ${e.message}")
             null
         }
     }
 
-    private fun writeAtomicProperties(file: File, props: Properties) {
-        val atomic = AtomicFile(file)
-        var fos: FileOutputStream? = null
-        try {
-            fos = atomic.startWrite()
-            props.store(fos, null)
-            atomic.finishWrite(fos)
-        } catch (t: Throwable) {
-            if (fos != null) atomic.failWrite(fos)
-            Log.w(TAG, "Failed writing ${file.name}: ${t.message}")
-        }
+    private fun writeAtomicProperties(file: File, props: Properties): Boolean = try {
+        BridgePropertySnapshot.write(file) { props.store(it, null) }
+        true
+    } catch (e: Exception) {
+        Log.w(TAG, "Failed writing ${file.name}: ${e.message}")
+        false
     }
 
     private fun loadConfigProperties(context: Context): Properties = synchronized(fileLock) {
@@ -162,7 +153,14 @@ object ComplicationBridgeManager {
         synchronized(fileLock) {
             val config = loadConfigProperties(context)
             config.setProperty(KEY_ENABLED, enabled.toString())
-            writeAtomicProperties(storageFile(context, CONFIG_FILE_NAME), config)
+            val saved = writeAtomicProperties(storageFile(context, CONFIG_FILE_NAME), config)
+            if (!saved) {
+                // A failed enable must not restart Bridge on an old setting. Honor a
+                // requested stop immediately; without persistence it may resume after boot.
+                if (!enabled) ComplicationBridgeService.stop(context)
+                notifyStatusChanged()
+                return
+            }
         }
         // The remote service is the single status-file writer; the UI masks stale status when disabled.
         if (enabled) {
