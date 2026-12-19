@@ -132,7 +132,7 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
             "INACTIVE" -> "Awake"
             else -> "Awake · DND unconfirmed"
         }
-        else -> "Monitoring · waiting for live sleep state"
+        else -> "Waiting for sleep signal"
     }
 
     val bridgeSummary = when {
@@ -202,9 +202,7 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
                         },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text(stringResource(R.string.toggle_auto_dnd_title)) },
-                        secondaryLabel = {
-                            Text(stringResource(R.string.toggle_auto_dnd_desc) + "\n" + sleepSummary)
-                        }
+                        secondaryLabel = { Text(sleepSummary) }
                     )
                     if (!dndAccess) {
                         Button(
