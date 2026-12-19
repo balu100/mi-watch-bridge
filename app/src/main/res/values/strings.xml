@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">Mi Watch Bridge</string>
     <string name="header_title">Mi Watch Bridge</string>
-    <string name="status_active">Bridge active</string>
+    <string name="status_active">Connection held</string>
     <string name="status_inactive">Bridge inactive</string>
     <string name="toggle_bridge_title">Complication Bridge</string>
     <string name="toggle_bridge_desc">Keep watch face data updating</string>

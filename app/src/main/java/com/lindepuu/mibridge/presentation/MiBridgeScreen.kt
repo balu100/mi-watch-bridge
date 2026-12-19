@@ -141,7 +141,7 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
         snapshot.foregroundPromotionFailed -> "Foreground service start failed"
         !snapshot.serviceRunning -> "Service starting or unavailable"
         snapshot.bindingInFlight -> "Connecting"
-        snapshot.bound -> "Active"
+        snapshot.bound -> stringResource(R.string.status_active)
         else -> "Retrying"
     }
 
@@ -179,11 +179,7 @@ fun MiBridgeScreen(statusVersion: Long, uiActive: Boolean) {
                     },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.toggle_bridge_title)) },
-                    secondaryLabel = {
-                        Text(
-                            text = stringResource(R.string.toggle_bridge_desc) + "\n" + bridgeSummary
-                        )
-                    }
+                    secondaryLabel = { Text(bridgeSummary) }
                 )
 
                 if (supportsDnd) {
@@ -390,5 +386,5 @@ private fun buildSubtitle(snapshot: ComplicationBridgeManager.BridgeSnapshot): S
     }
     return "Service: $serviceStatus" +
         " • Binding: ${if (snapshot.bound) "held" else if (snapshot.bindingInFlight) "connecting" else "down"}" +
-        " • Last event: $since"
+        " • Status updated: $since"
 }

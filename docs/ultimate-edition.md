@@ -19,7 +19,11 @@ from `101d09d` was ported to the split services rather than cherry-picked.
 ## What is different
 
 - Bridge uses a capped 5 s / 30 s / 5 min retry schedule on repeated failures.
-  A short-lived bind does not reset that backoff.
+  A short-lived bind does not reset that backoff. The Sleep health callback also
+  retains its existing retry ladder during short-lived re-subscriptions; it
+  resets after at least 60 seconds of an acknowledged subscription.
+- Bridge displays **Connection held** once the Xiaomi provider binding is
+  held. This does not confirm that individual complication values refreshed.
 - If the Sleep service is off and its automatic OFF retries were exhausted, a
   running Bridge can pass a real screen-on signal to the Sleep process, only
   while there is a due same-boot cleanup hint. The Sleep process checks its

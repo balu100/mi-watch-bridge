@@ -10,6 +10,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.Parcel;
 import android.os.RemoteException;
+import android.os.SystemClock;
 import android.util.Log;
 
 import java.io.File;
@@ -64,9 +65,9 @@ public final class SleepMonitor {
     private final Runnable changed;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final SleepStateFilter filter = new SleepStateFilter();
+    private final SleepReconnectBackoff reconnectBackoff = new SleepReconnectBackoff();
     private boolean enabled;
     private Attempt attempt;
-    private int failures;
 
     public SleepMonitor(Context context, Runnable changed) {
         this.context = context.getApplicationContext();
@@ -82,7 +83,7 @@ public final class SleepMonitor {
         if (enabled == value) return;
         enabled = value;
         if (enabled) {
-            failures = 0;
+            reconnectBackoff.reset();
             filter.reset();
             lastReport = "Waiting for live 4/5";
             record("Monitoring started (raw diagnostics; automation opt-in)", "Connecting");
@@ -129,9 +130,8 @@ public final class SleepMonitor {
 
     private void retry(Attempt a, String reason) {
         if (!current(a)) return;
+        long delay = reconnectBackoff.failed(SystemClock.elapsedRealtime());
         closeAttempt();
-        failures++;
-        long delay = failures == 1 ? 5000 : failures <= 3 ? 30000 : 300000;
         record(reason + "; retry in " + delay / 1000 + "s", "Retrying");
         main.postDelayed(this::connect, delay);
     }
@@ -256,7 +256,7 @@ public final class SleepMonitor {
                     if (result != 0) throw new IllegalStateException("Subscription result=" + result);
                     main.post(() -> {
                         if (!current(this)) return;
-                        failures = 0;
+                        reconnectBackoff.subscribed(SystemClock.elapsedRealtime());
                         subscribed = true;
                         main.removeCallbacks(timeout);
                         record("subscribeTopic(5) result=0", "Subscribed");
